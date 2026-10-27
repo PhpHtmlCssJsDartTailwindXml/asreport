@@ -1,0 +1,443 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../main.dart';
+import '../models.dart';
+import '../pdf/report_pdf.dart';
+import '../repo.dart';
+import '../word/report_docx.dart';
+import 'pdf_viewer_screen.dart';
+import 'widgets.dart';
+
+/// Genera el Word del reporte y maneja el flujo:
+/// borrador → en revisión → aprobado (habilita el PDF) → enviado al cliente.
+class ReportDocScreen extends StatefulWidget {
+  const ReportDocScreen({
+    super.key,
+    required this.report,
+    required this.staff,
+    required this.photos,
+    required this.progress,
+  });
+  final Report report;
+  final List<Employee> staff;
+  final List<ReportPhoto> photos;
+  final List<ProgressItem> progress;
+
+  @override
+  State<ReportDocScreen> createState() => _ReportDocScreenState();
+}
+
+class _ReportDocScreenState extends State<ReportDocScreen> {
+  final _repo = Repo.instance;
+  // Plantilla y fotos se descargan una vez y sirven para el Word y el PDF.
+  late final Future<_DocArgs> _args = _loadArgs();
+  late Future<Uint8List> _doc = _generateDoc();
+  Future<Uint8List>? _pdf;
+  bool _busy = false;
+
+  Report get r => widget.report;
+  bool get _canEdit => _repo.canEdit(r);
+
+  static final _dateTime = DateFormat("dd-MM-yyyy 'a las' HH:mm");
+
+  Future<_DocArgs> _loadArgs() async {
+    final template = (await rootBundle.load(
+      'assets/plantilla_reporte.docx',
+    )).buffer.asUint8List();
+    final paths = {
+      for (final p in widget.photos) p.storagePath,
+      if (r.site.coverPhotoPath != null) r.site.coverPhotoPath!,
+    };
+    final images = <String, Uint8List>{};
+    await Future.wait(
+      paths.map((p) async {
+        images[p] = await _repo.imageBytes(p);
+      }),
+    );
+    return (
+      template: template,
+      report: r,
+      staff: widget.staff,
+      photos: widget.photos,
+      images: images,
+      progress: widget.progress,
+      cover: r.site.coverPhotoPath == null
+          ? null
+          : images[r.site.coverPhotoPath!],
+    );
+  }
+
+  // Armar el Word / PDF (y enderezar fotos) es pesado: va en otro hilo para
+  // no congelar la pantalla.
+  Future<Uint8List> _generateDoc() async =>
+      compute(_buildDocInIsolate, await _args);
+
+  Future<Uint8List> _generatePdf() =>
+      _pdf ??= _args.then((a) => compute(_buildPdfInIsolate, a));
+
+  Future<void> _shareFile(Uint8List bytes, String name, String mime) =>
+      SharePlus.instance.share(
+        ShareParams(
+          files: [XFile.fromData(bytes, mimeType: mime, name: name)],
+          fileNameOverrides: [name],
+          subject: name,
+        ),
+      );
+
+  Future<void> _shareDoc() async =>
+      _shareFile(await _doc, reportFileName(r), docxMime);
+
+  /// Aprobado: el PDF guardado al aprobar. Si no: vista previa recién generada.
+  Future<Uint8List> _pdfToView() async {
+    if (r.locked && r.pdfPath != null) {
+      try {
+        return await _repo.reportFile(r.pdfPath!);
+      } catch (_) {
+        // Si el archivo guardado no está, se genera con los mismos datos.
+      }
+    }
+    return _generatePdf();
+  }
+
+  Future<void> _viewPdf() => Navigator.push(
+    context,
+    MaterialPageRoute(
+      builder: (_) => PdfViewerScreen(
+        title: '${r.site.code} · Jornada ${r.jornada}',
+        fileName: reportFileNamePdf(r),
+        load: _pdfToView,
+        allowExport: r.locked,
+      ),
+    ),
+  );
+
+  Future<void> _exportPdf() async {
+    setState(() => _busy = true);
+    try {
+      final bytes = await _generatePdf();
+      // La primera exportación deja también una copia en la nube.
+      if (r.pdfPath == null && _repo.isAdmin) await _repo.uploadPdf(r, bytes);
+      await _shareFile(bytes, reportFileNamePdf(r), 'application/pdf');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Guarda el Word actual en la nube y, si corresponde, cambia el estado.
+  Future<void> _saveAndSet(String? status, String done) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.uploadDoc(r, await _doc);
+      if (status != null && status != r.status) {
+        await _repo.setStatus(r, status);
+      }
+      _done(done);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Aprobar: guarda el Word y el PDF definitivos y bloquea el reporte.
+  Future<void> _approve() async {
+    if (!await _confirm(
+      '¿Aprobar el reporte?',
+      'Se guardarán el Word y el PDF de esta versión. Los supervisores ya no '
+          'podrán modificarlo.',
+      'Aprobar',
+    )) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _repo.uploadDoc(r, await _doc);
+      await _repo.uploadPdf(r, await _generatePdf());
+      await _repo.setStatus(r, 'aprobado');
+      _done('Reporte aprobado. Ya puedes exportarlo a PDF.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _backToDraft() async {
+    if (!await confirmBackToDraft(context, r)) return;
+    setState(() => _busy = true);
+    try {
+      await _repo.backToDraft(r);
+      _pdf = null;
+      _done('Reporte en borrador: ya puedes editarlo');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setStatusOnly(String status, String done) async {
+    setState(() => _busy = true);
+    try {
+      await _repo.setStatus(r, status);
+      _done(done);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _done(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+    setState(() {});
+  }
+
+  Future<bool> _confirm(String title, String body, String action) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  List<Widget> _actions() {
+    final admin = _repo.isAdmin;
+    final w = <Widget>[];
+    void primary(String label, IconData icon, VoidCallback onTap) => w.add(
+      FilledButton.icon(
+        onPressed: _busy ? null : onTap,
+        icon: Icon(icon),
+        label: Text(label),
+      ),
+    );
+    void secondary(String label, IconData icon, VoidCallback onTap) => w.add(
+      OutlinedButton.icon(
+        onPressed: _busy ? null : onTap,
+        icon: Icon(icon),
+        label: Text(label),
+      ),
+    );
+
+    switch (r.status) {
+      case 'borrador' when _canEdit:
+        primary(
+          'Enviar a revisión',
+          Icons.rate_review,
+          () => _saveAndSet('revision', 'Reporte enviado a revisión'),
+        );
+      case 'revision':
+        if (admin) {
+          primary('Aprobar reporte', Icons.verified, _approve);
+          secondary(
+            'Devolver a borrador para corregir',
+            Icons.undo,
+            () => _setStatusOnly('borrador', 'Reporte devuelto a borrador'),
+          );
+        }
+        if (_canEdit) {
+          secondary(
+            'Guardar esta versión del Word',
+            Icons.cloud_upload,
+            () => _saveAndSet(null, 'Word actualizado en la nube'),
+          );
+        }
+      case 'aprobado':
+        if (admin) {
+          primary('Marcar como enviado al cliente', Icons.send, () async {
+            if (await _confirm(
+              '¿Marcar como enviado?',
+              'Confirma que ya enviaste el reporte al cliente.',
+              'Marcar enviado',
+            )) {
+              await _setStatusOnly('enviado', 'Reporte marcado como enviado');
+            }
+          });
+          secondary(
+            'Volver a borrador para editar',
+            Icons.lock_open,
+            _backToDraft,
+          );
+        }
+      case 'enviado' when admin:
+        secondary(
+          'Volver a borrador para editar',
+          Icons.lock_open,
+          _backToDraft,
+        );
+    }
+    return w;
+  }
+
+  String _statusHelp() => switch (r.status) {
+    'borrador' =>
+      _canEdit
+          ? 'Revisa el Word. Cuando esté completo, envíalo a revisión.'
+          : 'El supervisor aún está completando este reporte.',
+    'revision' =>
+      _repo.isAdmin
+          ? 'Revisa el Word. Si hay que corregir algo, edita el reporte en la '
+                'app (o devuélvelo a borrador) y vuelve aquí. Cuando esté '
+                'listo, apruébalo para poder exportarlo a PDF.'
+          : 'Un administrador está revisando este reporte.',
+    'aprobado' =>
+      'Aprobado${r.approvedAt == null ? '' : ' el ${_dateTime.format(r.approvedAt!)}'}. '
+          'Exporta el PDF y envíalo al cliente.',
+    _ =>
+      r.sentAt == null
+          ? 'Este reporte ya fue enviado al cliente.'
+          : 'Enviado al cliente el ${_dateTime.format(r.sentAt!)}.',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.photos.length;
+    return Scaffold(
+      appBar: AppBar(title: Text('${r.site.code} · Jornada ${r.jornada}')),
+      body: FutureBuilder<Uint8List>(
+        future: _doc,
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'No se pudo generar el Word:\n${snap.error}',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => setState(() => _doc = _generateDoc()),
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+          if (!snap.hasData) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CircularProgressIndicator(),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Generando Word con $count foto${count == 1 ? '' : 's'}…',
+                  ),
+                ],
+              ),
+            );
+          }
+          final kb = snap.data!.length / 1024;
+          final size = kb > 1024
+              ? '${(kb / 1024).toStringAsFixed(1)} MB'
+              : '${kb.round()} KB';
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.description,
+                    size: 40,
+                    color: Color(0xFF215E99),
+                  ),
+                  title: Text(reportFileName(r)),
+                  subtitle: Text('$count fotos · $size'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Chip(label: Text(r.statusLabel)),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(_statusHelp())),
+                ],
+              ),
+              const SizedBox(height: 16),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _shareDoc,
+                icon: const Icon(Icons.share),
+                label: const Text('Abrir / compartir Word'),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _viewPdf,
+                icon: const Icon(Icons.chrome_reader_mode),
+                label: Text(r.locked ? 'Ver PDF' : 'Vista previa en PDF'),
+              ),
+              const SizedBox(height: 8),
+              // Exportar el PDF: solo reportes aprobados (o ya enviados).
+              if (r.locked) ...[
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _exportPdf,
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: const Text('Exportar PDF'),
+                ),
+                const SizedBox(height: 8),
+              ],
+              for (final a in _actions()) ...[a, const SizedBox(height: 8)],
+              if (_busy) const LinearProgressIndicator(),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+typedef _DocArgs = ({
+  Uint8List template,
+  Report report,
+  List<Employee> staff,
+  List<ReportPhoto> photos,
+  Map<String, Uint8List> images,
+  List<ProgressItem> progress,
+  Uint8List? cover,
+});
+
+Uint8List _buildDocInIsolate(_DocArgs a) => buildReportDocx(
+  template: a.template,
+  report: a.report,
+  staff: a.staff,
+  photos: a.photos,
+  images: a.images,
+  progress: a.progress,
+  cover: a.cover,
+);
+
+Future<Uint8List> _buildPdfInIsolate(_DocArgs a) => buildReportPdf(
+  template: a.template,
+  report: a.report,
+  staff: a.staff,
+  photos: a.photos,
+  images: a.images,
+  progress: a.progress,
+  cover: a.cover,
+);

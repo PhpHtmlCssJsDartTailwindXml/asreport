@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'config.dart';
 import 'models.dart';
 import 'repo.dart';
+import 'secure_session.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
@@ -16,6 +17,10 @@ Future<void> main() async {
   await Supabase.initialize(
     url: supabaseUrl,
     publishableKey: supabasePublishableKey,
+    // La sesión se guarda cifrada en el teléfono.
+    authOptions: const FlutterAuthClientOptions(
+      localStorage: SecureSessionStorage(),
+    ),
   );
   runApp(const App());
 }
@@ -141,6 +146,8 @@ void showError(BuildContext context, Object e) {
     PostgrestException(:final message, :final code) => switch (code) {
       '23505' => 'Ya existe un registro con esos datos.',
       '42501' => 'No tienes permiso para hacer esto.',
+      '23514' =>
+        'Un texto es demasiado largo o un dato no es válido. Revísalo e intenta de nuevo.',
       _ => message,
     },
     StorageException(:final message, :final statusCode) =>

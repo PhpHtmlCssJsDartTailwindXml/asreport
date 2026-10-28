@@ -159,10 +159,17 @@ Future<Uint8List> buildReportPdf({
   return doc.save();
 }
 
+/// Nombre con que se envía al cliente:
+/// "Reporte de Avances FG444 Estación Los Héroes L2 OO.EE 15-10-2026.pdf"
 String reportFileNamePdf(Report r) {
   final base =
-      '${r.site.code} ${r.site.name}_Jornada${r.jornada}_${_date.format(r.startAt)}';
-  return '${base.replaceAll(RegExp(r'[\\/:*?"<>|]'), '')}.pdf';
+      'Reporte de Avances ${r.site.code} ${r.site.name} ${r.specialty} '
+      '${_date.format(r.startAt)}';
+  final clean = base
+      .replaceAll(RegExp(r'[\\/:*?"<>|]'), '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  return '$clean.pdf';
 }
 
 // ======================================================================

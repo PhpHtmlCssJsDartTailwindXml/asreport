@@ -28,6 +28,12 @@ pasa por revisión.
    por su último envío; dentro, los reportes enviados del más reciente al más antiguo,
    luego aprobados y en proceso. Cada uno se abre como PDF (visor en la app), Word o jornada.
 
+7. **Revisión con observaciones e historial:** al devolver un reporte el admin escribe
+   qué corregir (el supervisor lo ve en la jornada). El historial (menú ⋮ → Historial)
+   lo registra el servidor: quién creó, editó, envió, devolvió, aprobó y envió.
+8. **Word corregido a mano:** se puede subir un .docx (validado, sin macros) como
+   versión oficial; al aprobar se sube el PDF exportado desde ese Word o se genera.
+
 ## Usuarios y roles
 - **Administrador**: ve y edita todo, gestiona sitios, personal y usuarios
   (menú → Usuarios), marca reportes como enviados.
@@ -52,3 +58,17 @@ flutter run                 # Android / iOS / web
 flutter test                # incluye prueba de generación del Word
 flutter test test/report_docx_test.dart --dart-define=FOTOS=<carpeta> --dart-define=OUT=muestra.docx
 ```
+
+## Documentación y pruebas
+- `docs/plan-de-pruebas.md` – plan de pruebas funcionales, de seguridad y de carga
+- `docs/play-store.md` – publicación en Google Play (firma, ficha, seguridad de datos)
+- `docs/politica-privacidad.md` – política de privacidad (publicar en una URL pública)
+- `tool/pruebas_seguridad.sh` – pruebas automáticas de permisos e inyección contra el servidor
+- `tool/k6/carga.js` – prueba de carga con k6 (usar un proyecto de pruebas)
+- `tool/make_icon.dart` – genera los íconos desde el logo
+
+## Publicación
+```
+flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
+```
+La firma usa `android/key.properties` (fuera de GitHub). Ver `docs/play-store.md`.

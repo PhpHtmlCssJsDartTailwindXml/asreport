@@ -1,15 +1,19 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../files.dart';
 import '../main.dart';
 import '../models.dart';
 import '../pdf/report_pdf.dart';
 import '../repo.dart';
 import '../word/report_docx.dart';
+import 'history_screen.dart';
 import 'pdf_viewer_screen.dart';
+import 'send_to_client.dart';
 import 'widgets.dart';
 
 /// Genera el Word del reporte y maneja el flujo:
@@ -88,8 +92,127 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
         ),
       );
 
-  Future<void> _shareDoc() async =>
-      _shareFile(await _doc, reportFileName(r), docxMime);
+  /// El Word oficial: el corregido a mano si existe, si no el generado.
+  Future<Uint8List> _officialDoc() async =>
+      r.docManual && r.docPath != null ? _repo.reportFile(r.docPath!) : _doc;
+
+  Future<void> _shareDoc() async {
+    setState(() => _busy = true);
+    try {
+      await _shareFile(await _officialDoc(), reportFileName(r), docxMime);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Elige un archivo del teléfono y lo devuelve si pasa la validación.
+  Future<Uint8List?> _pickFile(
+    String ext,
+    String? Function(Uint8List) check,
+  ) async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: [ext],
+      withData: true,
+    );
+    final bytes = result?.files.single.bytes;
+    if (bytes == null) return null;
+    final error = check(bytes);
+    if (error != null) {
+      if (mounted) showError(context, error);
+      return null;
+    }
+    return bytes;
+  }
+
+  Future<void> _uploadManualDoc() async {
+    final bytes = await _pickFile('docx', FileCheck.docx);
+    if (bytes == null || !mounted) return;
+    if (!await _confirm(
+      '¿Usar este Word como oficial?',
+      'El Word que subes reemplaza al generado por la app y será el que se '
+          'comparta y revise. Queda registrado en el historial.',
+      'Usar este Word',
+    )) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _repo.uploadDoc(r, bytes, manual: true);
+      _done('Word corregido guardado como versión oficial');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _useGeneratedDoc() async {
+    if (!await _confirm(
+      '¿Volver al Word de la app?',
+      'Se descarta el Word corregido a mano y vuelve a valer el que genera la '
+          'app con los datos de la jornada.',
+      'Usar Word de la app',
+    )) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _repo.useGeneratedDoc(r, await _doc);
+      _done('Ahora vale el Word generado por la app');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// El admin devuelve el reporte indicando qué corregir.
+  Future<void> _returnForCorrection() async {
+    final ctrl = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Devolver para corregir'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 4,
+          maxLength: 2000,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: const InputDecoration(
+            labelText: '¿Qué hay que corregir?',
+            hintText: 'Ej: falta foto de antena 5',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (ctrl.text.trim().length < 3) return;
+              Navigator.pop(ctx, ctrl.text.trim());
+            },
+            child: const Text('Devolver'),
+          ),
+        ],
+      ),
+    );
+    if (note == null) return;
+    setState(() => _busy = true);
+    try {
+      await _repo.returnForCorrection(r, note);
+      _done('Reporte devuelto con tus observaciones');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   /// Aprobado: el PDF guardado al aprobar. Si no: vista previa recién generada.
   Future<Uint8List> _pdfToView() async {
@@ -118,9 +241,14 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
   Future<void> _exportPdf() async {
     setState(() => _busy = true);
     try {
-      final bytes = await _generatePdf();
-      // La primera exportación deja también una copia en la nube.
-      if (r.pdfPath == null && _repo.isAdmin) await _repo.uploadPdf(r, bytes);
+      final Uint8List bytes;
+      if (r.pdfPath != null) {
+        bytes = await _repo.reportFile(r.pdfPath!);
+      } else {
+        bytes = await _generatePdf();
+        // La primera exportación deja también una copia en la nube.
+        if (_repo.isAdmin) await _repo.uploadPdf(r, bytes);
+      }
       await _shareFile(bytes, reportFileNamePdf(r), 'application/pdf');
     } catch (e) {
       if (mounted) showError(context, e);
@@ -133,7 +261,7 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
   Future<void> _saveAndSet(String? status, String done) async {
     setState(() => _busy = true);
     try {
-      await _repo.uploadDoc(r, await _doc);
+      if (!r.docManual) await _repo.uploadDoc(r, await _doc);
       if (status != null && status != r.status) {
         await _repo.setStatus(r, status);
       }
@@ -155,10 +283,44 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
     )) {
       return;
     }
+    Uint8List? manualPdf;
+    if (!mounted) return;
+    if (r.docManual) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('PDF del Word corregido'),
+          content: const Text(
+            'El Word oficial fue corregido a mano. Para que el PDF tenga esas '
+            'correcciones, súbelo exportado desde Word (Archivo → Guardar como '
+            '→ PDF). Si no, se genera con los datos de la app.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'app'),
+              child: const Text('Generar con la app'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'upload'),
+              child: const Text('Subir PDF'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return;
+      if (choice == 'upload') {
+        manualPdf = await _pickFile('pdf', FileCheck.pdf);
+        if (manualPdf == null) return;
+      }
+    }
     setState(() => _busy = true);
     try {
-      await _repo.uploadDoc(r, await _doc);
-      await _repo.uploadPdf(r, await _generatePdf());
+      if (!r.docManual) await _repo.uploadDoc(r, await _doc);
+      await _repo.uploadPdf(r, manualPdf ?? await _generatePdf());
       await _repo.setStatus(r, 'aprobado');
       _done('Reporte aprobado. Ya puedes exportarlo a PDF.');
     } catch (e) {
@@ -252,17 +414,19 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
         if (admin) {
           primary('Aprobar reporte', Icons.verified, _approve);
           secondary(
-            'Devolver a borrador para corregir',
+            'Devolver para corregir (con observación)',
             Icons.undo,
-            () => _setStatusOnly('borrador', 'Reporte devuelto a borrador'),
+            _returnForCorrection,
           );
         }
         if (_canEdit) {
-          secondary(
-            'Guardar esta versión del Word',
-            Icons.cloud_upload,
-            () => _saveAndSet(null, 'Word actualizado en la nube'),
-          );
+          if (!r.docManual) {
+            secondary(
+              'Guardar esta versión del Word',
+              Icons.cloud_upload,
+              () => _saveAndSet(null, 'Word actualizado en la nube'),
+            );
+          }
         }
       case 'aprobado':
         if (admin) {
@@ -369,7 +533,11 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
                     color: Color(0xFF215E99),
                   ),
                   title: Text(reportFileName(r)),
-                  subtitle: Text('$count fotos · $size'),
+                  subtitle: Text(
+                    r.docManual
+                        ? 'Word corregido a mano (versión oficial)'
+                        : '$count fotos · $size',
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -387,6 +555,27 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
                 label: const Text('Abrir / compartir Word'),
               ),
               const SizedBox(height: 8),
+              // Corrección a mano: solo mientras el reporte se puede editar.
+              if (_canEdit) ...[
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _uploadManualDoc,
+                  icon: const Icon(Icons.upload_file),
+                  label: Text(
+                    r.docManual
+                        ? 'Subir otra versión corregida del Word'
+                        : 'Subir Word corregido a mano',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (r.docManual) ...[
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _useGeneratedDoc,
+                    icon: const Icon(Icons.restore),
+                    label: const Text('Volver a usar el Word de la app'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ],
               FilledButton.tonalIcon(
                 onPressed: _busy ? null : _viewPdf,
                 icon: const Icon(Icons.chrome_reader_mode),
@@ -402,7 +591,34 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
                 ),
                 const SizedBox(height: 8),
               ],
+              // Enviar el PDF oficial al cliente desde el correo del usuario.
+              if (canSendToClient(r)) ...[
+                FilledButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          setState(() => _busy = true);
+                          await sendReportsToClient(context, [r]);
+                          if (mounted) setState(() => _busy = false);
+                        },
+                  icon: const Icon(Icons.forward_to_inbox),
+                  label: Text(
+                    r.enviado
+                        ? 'Reenviar al cliente por correo'
+                        : 'Enviar al cliente por correo',
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               for (final a in _actions()) ...[a, const SizedBox(height: 8)],
+              TextButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => HistoryScreen(report: r)),
+                ),
+                icon: const Icon(Icons.history),
+                label: const Text('Ver historial del reporte'),
+              ),
               if (_busy) const LinearProgressIndicator(),
             ],
           );

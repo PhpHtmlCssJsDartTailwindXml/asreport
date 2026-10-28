@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../client_email.dart';
 import '../main.dart';
 import '../models.dart';
 import '../repo.dart';
@@ -124,6 +125,16 @@ Future<Site?> editSite(BuildContext context, [Site? site]) {
   final address = TextEditingController(text: site?.address);
   final city = TextEditingController(text: site?.city);
   final client = TextEditingController(text: site?.client ?? 'Entel');
+  final mailTo = TextEditingController(text: site?.clientTo.join('; '));
+  final mailCc = TextEditingController(text: site?.clientCc.join('; '));
+  final greeting = TextEditingController(text: site?.clientGreeting);
+  String? emails(String? v) {
+    final list = parseEmails(v ?? '');
+    if (list.length > 20) return 'Máximo 20 correos';
+    final bad = firstInvalidEmail(list);
+    return bad == null ? null : 'Correo inválido: $bad';
+  }
+
   final formKey = GlobalKey<FormState>();
   String? required(String? v) =>
       (v == null || v.trim().isEmpty) ? 'Obligatorio' : null;
@@ -169,6 +180,47 @@ Future<Site?> editSite(BuildContext context, [Site? site]) {
                 controller: client,
                 decoration: const InputDecoration(labelText: 'Cliente'),
               ),
+              const SizedBox(height: 18),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Correo de envío de reportes',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: mailTo,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Para',
+                  hintText: 'contacto@cliente.cl',
+                ),
+                validator: emails,
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: greeting,
+                textCapitalization: TextCapitalization.words,
+                maxLength: 80,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre para el saludo',
+                  hintText: 'Emerson',
+                  helperText: '"Buenas tardes Emerson,"',
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextFormField(
+                controller: mailCc,
+                keyboardType: TextInputType.emailAddress,
+                minLines: 1,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Copia (CC)',
+                  hintText: 'Separa varios con ; o coma',
+                ),
+                validator: emails,
+              ),
             ],
           ),
         ),
@@ -189,6 +241,9 @@ Future<Site?> editSite(BuildContext context, [Site? site]) {
                 address: address.text,
                 city: city.text,
                 client: client.text,
+                clientTo: parseEmails(mailTo.text),
+                clientCc: parseEmails(mailCc.text),
+                clientGreeting: greeting.text,
               );
               if (ctx.mounted) Navigator.pop(ctx, saved);
             } catch (e) {

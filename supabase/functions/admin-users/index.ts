@@ -54,6 +54,7 @@ Deno.serve(async (req) => {
     const email = String(body.email ?? "").trim().toLowerCase();
     const fullName = String(body.full_name ?? "").trim();
     const role = body.role === "admin" ? "admin" : "supervisor";
+    const signoff = body.signoff === "atenta" ? "atenta" : "atento";
     const password = String(body.password ?? "");
     if (!email.endsWith(DOMINIO) || email.length <= DOMINIO.length) {
       return fail(`El correo debe terminar en ${DOMINIO}`);
@@ -76,6 +77,7 @@ Deno.serve(async (req) => {
     const { error: profErr } = await admin.from("profiles").update({
       full_name: fullName,
       role,
+      signoff,
       active: true,
       must_change_password: true,
     }).eq("id", data.user.id);
@@ -99,6 +101,7 @@ Deno.serve(async (req) => {
     }
     if (body.role === "admin" || body.role === "supervisor") changes.role = body.role;
     if (typeof body.active === "boolean") changes.active = body.active;
+    if (body.signoff === "atenta" || body.signoff === "atento") changes.signoff = body.signoff;
 
     // Evita que un admin se quite el acceso a sí mismo y deje la app sin admin.
     if (id === caller.user.id && (changes.role === "supervisor" || changes.active === false)) {

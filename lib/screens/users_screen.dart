@@ -50,6 +50,7 @@ class _UsersScreenState extends State<UsersScreen> {
         fullName: result.fullName,
         role: result.role,
         password: result.password,
+        signoff: result.signoff,
       );
       _reload();
       if (mounted) {
@@ -142,6 +143,14 @@ class _UsersScreenState extends State<UsersScreen> {
                 onTap: () => Navigator.pop(ctx, 'role'),
               ),
             ListTile(
+              leading: const Icon(Icons.mail_outline),
+              title: Text(
+                'Firma de correo: "Quedo ${u.signoff}" → '
+                'cambiar a "${u.signoff == 'atenta' ? 'atento' : 'atenta'}"',
+              ),
+              onTap: () => Navigator.pop(ctx, 'signoff'),
+            ),
+            ListTile(
               leading: const Icon(Icons.key),
               title: const Text('Restablecer contraseña'),
               onTap: () => Navigator.pop(ctx, 'password'),
@@ -170,6 +179,14 @@ class _UsersScreenState extends State<UsersScreen> {
             'Nombre actualizado',
           );
         }
+      case 'signoff':
+        await _run(
+          () => _repo.updateUser(
+            u.id,
+            signoff: u.signoff == 'atenta' ? 'atento' : 'atenta',
+          ),
+          'Firma actualizada',
+        );
       case 'role':
         final role = u.isAdmin ? 'supervisor' : 'admin';
         await _run(() => _repo.updateUser(u.id, role: role), 'Rol actualizado');
@@ -324,8 +341,8 @@ class _UsersScreenState extends State<UsersScreen> {
 }
 
 class _NewUser {
-  _NewUser(this.email, this.fullName, this.role, this.password);
-  final String email, fullName, role, password;
+  _NewUser(this.email, this.fullName, this.role, this.password, this.signoff);
+  final String email, fullName, role, password, signoff;
 }
 
 class _NewUserDialog extends StatefulWidget {
@@ -341,6 +358,7 @@ class _NewUserDialogState extends State<_NewUserDialog> {
   final _user = TextEditingController();
   final _password = TextEditingController(text: generatePassword());
   String _role = 'supervisor';
+  String _signoff = 'atento';
 
   @override
   Widget build(BuildContext context) {
@@ -397,6 +415,24 @@ class _NewUserDialogState extends State<_NewUserDialog> {
                 onChanged: (v) => setState(() => _role = v!),
               ),
               const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _signoff,
+                decoration: const InputDecoration(
+                  labelText: 'Firma del correo al cliente',
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'atento',
+                    child: Text('"Quedo atento a sus comentarios"'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'atenta',
+                    child: Text('"Quedo atenta a sus comentarios"'),
+                  ),
+                ],
+                onChanged: (v) => setState(() => _signoff = v!),
+              ),
+              const SizedBox(height: 10),
               TextFormField(
                 controller: _password,
                 decoration: InputDecoration(
@@ -430,6 +466,7 @@ class _NewUserDialogState extends State<_NewUserDialog> {
                 _name.text.trim(),
                 _role,
                 _password.text,
+                _signoff,
               ),
             );
           },

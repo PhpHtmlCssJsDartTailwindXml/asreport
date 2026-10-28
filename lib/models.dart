@@ -7,6 +7,13 @@ class Site {
   final String client;
   final String? coverPhotoPath;
 
+  /// Contactos del cliente para el correo de envío de reportes.
+  final List<String> clientTo;
+  final List<String> clientCc;
+
+  /// Nombre para el saludo del correo ("Buenas tardes Emerson,").
+  final String clientGreeting;
+
   Site({
     required this.id,
     required this.code,
@@ -15,6 +22,9 @@ class Site {
     required this.city,
     required this.client,
     this.coverPhotoPath,
+    this.clientTo = const [],
+    this.clientCc = const [],
+    this.clientGreeting = '',
   });
 
   factory Site.fromMap(Map<String, dynamic> m) => Site(
@@ -25,6 +35,9 @@ class Site {
     city: m['city'] ?? '',
     client: m['client'] ?? '',
     coverPhotoPath: m['cover_photo_path'],
+    clientTo: List<String>.from(m['client_to'] ?? const []),
+    clientCc: List<String>.from(m['client_cc'] ?? const []),
+    clientGreeting: m['client_greeting'] ?? '',
   );
 
   String get title => '$code $name';
@@ -121,6 +134,8 @@ class Report {
   String status;
   String? docPath;
   String? pdfPath;
+  bool docManual;
+  String? reviewNote;
   final DateTime? approvedAt;
   final DateTime? sentAt;
   final String? createdBy;
@@ -140,6 +155,8 @@ class Report {
     required this.status,
     required this.docPath,
     this.pdfPath,
+    this.docManual = false,
+    this.reviewNote,
     this.approvedAt,
     this.sentAt,
     this.createdBy,
@@ -160,6 +177,8 @@ class Report {
     status: m['status'],
     docPath: m['doc_path'],
     pdfPath: m['pdf_path'],
+    docManual: m['doc_manual'] ?? false,
+    reviewNote: m['review_note'],
     approvedAt: m['approved_at'] == null
         ? null
         : DateTime.parse(m['approved_at']).toLocal(),
@@ -193,6 +212,9 @@ class UserProfile {
   final bool active;
   final bool mustChangePassword;
 
+  /// "atenta" o "atento", para la firma del correo al cliente.
+  final String signoff;
+
   UserProfile({
     required this.id,
     required this.email,
@@ -200,6 +222,7 @@ class UserProfile {
     required this.role,
     required this.active,
     required this.mustChangePassword,
+    this.signoff = 'atento',
   });
 
   factory UserProfile.fromMap(Map<String, dynamic> m) => UserProfile(
@@ -209,6 +232,7 @@ class UserProfile {
     role: m['role'],
     active: m['active'] ?? true,
     mustChangePassword: m['must_change_password'] ?? false,
+    signoff: m['signoff'] ?? 'atento',
   );
 
   bool get isAdmin => role == 'admin';
@@ -250,4 +274,38 @@ class SiteSummary {
   int total = 0;
   int sent = 0;
   DateTime? lastSent;
+}
+
+/// Un evento del historial del reporte (lo registra el servidor).
+class ReportEvent {
+  final String action;
+  final String? userId;
+  final String? note;
+  final DateTime at;
+
+  ReportEvent({
+    required this.action,
+    required this.userId,
+    required this.note,
+    required this.at,
+  });
+
+  factory ReportEvent.fromMap(Map<String, dynamic> m) => ReportEvent(
+    action: m['action'],
+    userId: m['user_id'],
+    note: m['note'],
+    at: DateTime.parse(m['created_at']).toLocal(),
+  );
+
+  String get label => switch (action) {
+    'creado' => 'Creó la jornada',
+    'editado' => 'Editó el reporte',
+    'enviado_revision' => 'Envió a revisión',
+    'devuelto' => 'Devolvió a borrador para corregir',
+    'aprobado' => 'Aprobó el reporte',
+    'enviado' => 'Marcó como enviado al cliente',
+    'vuelto_borrador' => 'Volvió a borrador un reporte aprobado',
+    'word_corregido' => 'Subió un Word corregido a mano',
+    _ => action,
+  };
 }

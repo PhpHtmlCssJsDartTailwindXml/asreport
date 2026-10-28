@@ -9,6 +9,7 @@ import '../repo.dart';
 import '../word/report_docx.dart' show reportFileName;
 import 'pdf_viewer_screen.dart';
 import 'report_editor_screen.dart';
+import 'send_to_client.dart';
 import 'widgets.dart';
 
 final _date = DateFormat('dd-MM-yyyy');
@@ -133,8 +134,38 @@ class _SiteReportListScreenState extends State<SiteReportListScreen> {
   final _repo = Repo.instance;
   late Future<List<Report>> _future = _repo.reportsOfSite(widget.site.id);
 
-  void _reload() =>
-      setState(() => _future = _repo.reportsOfSite(widget.site.id));
+  /// Jornadas marcadas para enviar al cliente (solo admin, solo aprobadas
+  /// o ya enviadas, que tienen su PDF guardado).
+  final _selected = <String>{};
+  bool _sending = false;
+
+  void _reload() => setState(() {
+    _selected.clear();
+    _future = _repo.reportsOfSite(widget.site.id);
+  });
+
+  bool _selectable(Report r) => canSendToClient(r);
+
+  void _toggle(Report r) => setState(() {
+    if (!_selected.remove(r.id)) _selected.add(r.id);
+  });
+
+  Future<void> _sendToClient(List<Report> all) async {
+    final reports = all.where((r) => _selected.contains(r.id)).toList();
+    if (reports.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Marca las jornadas que quieres enviar al cliente'),
+        ),
+      );
+      return;
+    }
+    setState(() => _sending = true);
+    await sendReportsToClient(context, reports);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    _reload();
+  }
 
   Future<void> _open(Report r) async {
     final choice = await showModalBottomSheet<String>(
@@ -233,7 +264,38 @@ class _SiteReportListScreenState extends State<SiteReportListScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.site.title)),
+      appBar: AppBar(
+        title: Text(
+          _selected.isEmpty
+              ? widget.site.title
+              : '${_selected.length} seleccionada${_selected.length == 1 ? '' : 's'}',
+        ),
+        actions: [
+          if (_selected.isNotEmpty)
+            IconButton(
+              tooltip: 'Quitar selección',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(_selected.clear),
+            ),
+        ],
+      ),
+      floatingActionButton: FutureBuilder<List<Report>>(
+        future: _future,
+        builder: (context, snap) =>
+            !snap.hasData || !snap.data!.any(_selectable)
+            ? const SizedBox.shrink()
+            : FloatingActionButton.extended(
+                onPressed: _sending ? null : () => _sendToClient(snap.data!),
+                icon: _sending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.forward_to_inbox),
+                label: const Text('Enviar al cliente'),
+              ),
+      ),
       body: FutureBuilder<List<Report>>(
         future: _future,
         builder: (context, snap) {
@@ -256,7 +318,17 @@ class _SiteReportListScreenState extends State<SiteReportListScreen> {
           return RefreshIndicator(
             onRefresh: () async => _reload(),
             child: ListView(
+              padding: const EdgeInsets.only(bottom: 88),
               children: [
+                if (_repo.isAdmin && all.any(_selectable))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Text(
+                      'Marca las jornadas aprobadas y toca "Enviar al cliente": '
+                      'se abre tu correo con todo listo.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 for (final (title, items) in groups)
                   if (items.isNotEmpty) ...[
                     Padding(
@@ -268,12 +340,17 @@ class _SiteReportListScreenState extends State<SiteReportListScreen> {
                     ),
                     for (final r in items)
                       ListTile(
-                        leading: Icon(
-                          r.pdfPath != null
-                              ? Icons.picture_as_pdf
-                              : Icons.description,
-                          color: r.enviado ? Colors.green : null,
-                        ),
+                        leading: _selectable(r)
+                            ? Checkbox(
+                                value: _selected.contains(r.id),
+                                onChanged: (_) => _toggle(r),
+                              )
+                            : Icon(
+                                r.pdfPath != null
+                                    ? Icons.picture_as_pdf
+                                    : Icons.description,
+                                color: r.enviado ? Colors.green : null,
+                              ),
                         title: Text(
                           'Jornada ${r.jornada} · ${_date.format(r.startAt)}',
                         ),

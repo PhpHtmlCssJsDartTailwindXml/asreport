@@ -5,6 +5,7 @@ import '../main.dart';
 import '../models.dart';
 import '../repo.dart';
 import 'employees_screen.dart';
+import 'history_screen.dart';
 import 'report_doc_screen.dart';
 import 'widgets.dart';
 
@@ -503,16 +504,24 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                       )
                     : const Icon(Icons.save),
               ),
-              PopupMenuButton<String>(
-                onSelected: (v) => v == 'delete' ? _delete() : null,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
+            ],
+            PopupMenuButton<String>(
+              onSelected: (v) => switch (v) {
+                'delete' => _delete(),
+                _ => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => HistoryScreen(report: r)),
+                ),
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'history', child: Text('Historial')),
+                if (_canEdit)
+                  const PopupMenuItem(
                     value: 'delete',
                     child: Text('Eliminar jornada'),
                   ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ],
         ),
         bottomNavigationBar: SafeArea(
@@ -532,6 +541,16 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
         body: ListView(
           padding: const EdgeInsets.all(12),
           children: [
+            // Lo que el admin pidió corregir al devolver el reporte.
+            if (r.status == 'borrador' && r.reviewNote != null)
+              Card(
+                color: Colors.orange.shade50,
+                child: ListTile(
+                  leading: const Icon(Icons.feedback, color: Colors.orange),
+                  title: const Text('Observaciones de la revisión'),
+                  subtitle: Text(r.reviewNote!),
+                ),
+              ),
             if (!_canEdit)
               Card(
                 color: Theme.of(context).colorScheme.secondaryContainer,

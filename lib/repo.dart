@@ -73,8 +73,10 @@ class Repo {
     required String fullName,
     required String role,
     required String password,
+    String signoff = 'atento',
   }) => _adminUsers({
     'action': 'create',
+    'signoff': signoff,
     'email': email,
     'full_name': fullName,
     'role': role,
@@ -86,8 +88,10 @@ class Repo {
     String? fullName,
     String? role,
     bool? active,
+    String? signoff,
   }) => _adminUsers({
     'action': 'update',
+    'signoff': ?signoff,
     'id': id,
     'full_name': ?fullName,
     'role': ?role,
@@ -111,6 +115,9 @@ class Repo {
     required String address,
     required String city,
     required String client,
+    List<String> clientTo = const [],
+    List<String> clientCc = const [],
+    String clientGreeting = '',
   }) async {
     final data = {
       'code': code.trim(),
@@ -118,6 +125,9 @@ class Repo {
       'address': address.trim(),
       'city': city.trim(),
       'client': client.trim(),
+      'client_to': clientTo,
+      'client_cc': clientCc,
+      'client_greeting': clientGreeting.trim(),
     };
     final row = id == null
         ? await _db.from('sites').insert(data).select().single()
@@ -309,13 +319,42 @@ class Repo {
 
   /// Desbloquea un reporte aprobado o enviado (solo admin). El PDF aprobado
   /// deja de valer: se borra y se vuelve a generar al aprobar de nuevo.
-  Future<void> backToDraft(Report r) async {
+  Future<void> backToDraft(Report r, {String? note}) async {
     final oldPdf = r.pdfPath;
-    await setStatus(r, 'borrador');
+    await _setStatusWithNote(r, 'borrador', note);
     r.pdfPath = null;
     if (oldPdf != null) {
       await _db.storage.from(_docBucket).remove([oldPdf]);
     }
+  }
+
+  /// Admin devuelve a borrador un reporte en revisión, indicando qué corregir.
+  Future<void> returnForCorrection(Report r, String note) =>
+      _setStatusWithNote(r, 'borrador', note);
+
+  Future<void> _setStatusWithNote(Report r, String status, String? note) async {
+    final clean = note?.trim();
+    await _db
+        .from('reports')
+        .update({
+          'status': status,
+          'review_note': (clean == null || clean.isEmpty) ? null : clean,
+        })
+        .eq('id', r.id);
+    r.status = status;
+    r.reviewNote = (clean == null || clean.isEmpty) ? null : clean;
+  }
+
+  // ---------- Historial ----------
+
+  Future<List<ReportEvent>> events(String reportId) async {
+    final rows = await _db
+        .from('report_events')
+        .select('action, user_id, note, created_at')
+        .eq('report_id', reportId)
+        .order('created_at', ascending: false)
+        .limit(200);
+    return rows.map(ReportEvent.fromMap).toList();
   }
 
   // ---------- Avance por etapas ----------
@@ -467,7 +506,13 @@ class Repo {
   }
 
   /// Guarda el Word en la nube (reemplaza la versión anterior de la jornada).
-  Future<String> uploadDoc(Report r, Uint8List bytes) async {
+  /// Guarda el Word oficial. [manual]: es un Word corregido a mano y subido,
+  /// no el que genera la app.
+  Future<String> uploadDoc(
+    Report r,
+    Uint8List bytes, {
+    bool manual = false,
+  }) async {
     // Storage no acepta tildes en las rutas; el nombre bonito se usa al compartir.
     final path = 'reportes/${r.id}/jornada_${r.jornada}.docx';
     await _db.storage
@@ -477,10 +522,18 @@ class Repo {
           bytes,
           fileOptions: const FileOptions(contentType: docxMime, upsert: true),
         );
-    await _db.from('reports').update({'doc_path': path}).eq('id', r.id);
+    await _db
+        .from('reports')
+        .update({'doc_path': path, 'doc_manual': manual})
+        .eq('id', r.id);
     r.docPath = path;
+    r.docManual = manual;
     return path;
   }
+
+  /// Vuelve a usar el Word que genera la app (deja de valer el corregido a mano).
+  Future<void> useGeneratedDoc(Report r, Uint8List generated) =>
+      uploadDoc(r, generated);
 
   /// Guarda el PDF del reporte aprobado junto al Word.
   Future<String> uploadPdf(Report r, Uint8List bytes) async {

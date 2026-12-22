@@ -54,3 +54,7 @@ supabase/.branches/
 android/key.properties
 *.jks
 *.keystore
+
+# Salidas de compilación y ajustes locales
+android/build/
+.vscode/

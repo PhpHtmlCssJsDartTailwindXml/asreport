@@ -6,10 +6,12 @@
 	<string>Para tomar las fotografías de avance de la jornada.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Para adjuntar fotos de la galería al reporte.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Reportes Terreno</string>
+	<string>AsReport</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

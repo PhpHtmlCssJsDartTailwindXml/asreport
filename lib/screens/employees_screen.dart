@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../theme.dart';
 import 'widgets.dart';
 
 // Sin especialidad: RF / OO.EE se elige por jornada y va solo en la portada.
@@ -38,50 +39,131 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
           onChanged: (v) => setState(() => _query = v),
         ),
       ),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           if (await editEmployee(context)) _reload();
         },
-        child: const Icon(Icons.person_add),
+        icon: const Icon(Icons.person_add_alt_1_outlined),
+        label: const Text('Nuevo trabajador'),
       ),
       body: FutureBuilder<List<Employee>>(
         future: _future,
         builder: (context, snap) {
-          if (!snap.hasData) {
-            return snap.hasError
-                ? Center(child: Text('Error: ${snap.error}'))
-                : const Center(child: CircularProgressIndicator());
+          if (snap.hasError) {
+            return ErrorState(error: snap.error, onRetry: _reload);
           }
+          if (!snap.hasData) return const LoadingView();
           final items = snap.data!
               .where((e) => matchesQuery(_query, employeeSearchFields(e)))
               .toList();
-          return ListView(
-            padding: const EdgeInsets.only(bottom: 88),
-            children: [
-              if (items.isEmpty && _query.isNotEmpty) noResults(_query),
-              for (final e in items)
-                ListTile(
-                  title: Text(
-                    e.fullName,
-                    style: e.active
-                        ? null
-                        : const TextStyle(color: Colors.grey),
-                  ),
-                  subtitle: Text(
-                    '${e.rut} · ${e.position}'
-                    '${e.active ? '' : ' · inactivo'}',
-                  ),
-                  // Editar o desactivar personal es solo para administradores.
-                  onTap: !Repo.instance.isAdmin
-                      ? null
-                      : () async {
-                          if (await editEmployee(context, e)) _reload();
-                        },
+          if (items.isEmpty) {
+            return _query.isNotEmpty
+                ? noResults(_query)
+                : const EmptyState(
+                    icon: Icons.badge_outlined,
+                    title: 'Sin personal registrado',
+                    message: 'Agrega a los trabajadores que van a terreno.',
+                  );
+          }
+          final active = items.where((e) => e.active).length;
+          return RefreshIndicator(
+            onRefresh: () async => _reload(),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                96 + MediaQuery.paddingOf(context).bottom,
+              ),
+              children: [
+                SectionLabel(
+                  '$active activo${active == 1 ? '' : 's'} · '
+                  '${items.length - active} inactivo'
+                  '${items.length - active == 1 ? '' : 's'}',
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
                 ),
-            ],
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final (i, e) in items.indexed) ...[
+                        if (i > 0) const Divider(indent: 72),
+                        _EmployeeTile(
+                          employee: e,
+                          // Editar o desactivar personal es solo para administradores.
+                          onTap: !Repo.instance.isAdmin
+                              ? null
+                              : () async {
+                                  if (await editEmployee(context, e)) {
+                                    _reload();
+                                  }
+                                },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),
+    );
+  }
+}
+
+class _EmployeeTile extends StatelessWidget {
+  const _EmployeeTile({required this.employee, this.onTap});
+  final Employee employee;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = employee;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: InitialsAvatar(
+        name: e.fullName,
+        color: e.active ? AppColors.primary : AppColors.textMuted,
+        background: e.active ? AppColors.primaryLight : AppColors.background,
+      ),
+      title: Text(
+        e.fullName,
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: e.active ? null : AppColors.textMuted,
+        ),
+      ),
+      subtitle: Text('RUT ${e.rut}'),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: e.active ? AppColors.primaryLight : AppColors.background,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              e.position,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: e.active ? AppColors.primary : AppColors.textMuted,
+              ),
+            ),
+          ),
+          if (!e.active) ...[
+            const SizedBox(height: 4),
+            const Text(
+              'Inactivo',
+              style: TextStyle(fontSize: 11, color: AppColors.danger),
+            ),
+          ],
+        ],
+      ),
+      onTap: onTap,
     );
   }
 }
@@ -94,82 +176,103 @@ Future<bool> editEmployee(BuildContext context, [Employee? e]) async {
   var active = e?.active ?? true;
   final formKey = GlobalKey<FormState>();
 
-  final saved = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        title: Text(e == null ? 'Nuevo trabajador' : 'Editar trabajador'),
-        content: Form(
-          key: formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: name,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Nombre completo',
-                  ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Obligatorio' : null,
-                ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  controller: rut,
-                  decoration: const InputDecoration(
-                    labelText: 'RUT (12.345.678-9)',
-                  ),
-                  validator: (v) => isValidRut(v ?? '') ? null : 'RUT inválido',
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: cargos.contains(position)
-                      ? position
-                      : cargos.first,
-                  decoration: const InputDecoration(labelText: 'Cargo'),
-                  items: [
-                    for (final c in cargos)
-                      DropdownMenuItem(value: c, child: Text(c)),
-                  ],
-                  onChanged: (v) => position = v!,
-                ),
-                if (e != null)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Activo'),
-                    value: active,
-                    onChanged: (v) => setState(() => active = v),
-                  ),
-              ],
+  final saved = await openFormPage<bool>(
+    context,
+    (ctx) => FormPage(
+      title: e == null ? 'Nuevo trabajador' : 'Editar trabajador',
+      subtitle: e == null
+          ? 'Quedará disponible para las nóminas de jornada'
+          : e.fullName,
+      icon: Icons.badge_outlined,
+      formKey: formKey,
+      saveLabel: e == null ? 'Agregar trabajador' : 'Guardar cambios',
+      onSave: () async {
+        try {
+          await Repo.instance.saveEmployee(
+            id: e?.id,
+            fullName: name.text,
+            rut: formatRut(rut.text),
+            position: position,
+            active: active,
+          );
+          if (ctx.mounted) Navigator.pop(ctx, true);
+        } catch (err) {
+          if (ctx.mounted) showError(ctx, err);
+        }
+      },
+      children: [
+        FormSection(
+          title: 'Datos personales',
+          icon: Icons.person_outline,
+          children: [
+            TextFormField(
+              controller: name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Nombre completo',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Obligatorio' : null,
             ),
-          ),
+            TextFormField(
+              controller: rut,
+              decoration: const InputDecoration(
+                labelText: 'RUT',
+                hintText: '12.345.678-9',
+                prefixIcon: Icon(Icons.badge_outlined),
+              ),
+              validator: (v) => isValidRut(v ?? '') ? null : 'RUT inválido',
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+        FormSection(
+          title: 'Cargo',
+          subtitle: 'Supervisores aparecen primero en la nómina',
+          icon: Icons.work_outline,
+          children: [
+            StatefulBuilder(
+              builder: (ctx, setState) => Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final c in cargos)
+                    ChoiceChip(
+                      label: Text(c),
+                      selected: position == c,
+                      showCheckmark: false,
+                      labelStyle: TextStyle(
+                        color: position == c
+                            ? Colors.white
+                            : AppColors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      onSelected: (_) => setState(() => position = c),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (e != null)
+          FormSection(
+            title: 'Estado',
+            icon: Icons.toggle_on_outlined,
+            children: [
+              StatefulBuilder(
+                builder: (ctx, setState) => SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Trabajador activo'),
+                  subtitle: const Text(
+                    'Los inactivos no aparecen al armar la nómina',
+                  ),
+                  value: active,
+                  onChanged: (v) => setState(() => active = v),
+                ),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              try {
-                await Repo.instance.saveEmployee(
-                  id: e?.id,
-                  fullName: name.text,
-                  rut: formatRut(rut.text),
-                  position: position,
-                  active: active,
-                );
-                if (ctx.mounted) Navigator.pop(ctx, true);
-              } catch (err) {
-                if (ctx.mounted) showError(ctx, err);
-              }
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
-      ),
+      ],
     ),
   );
   return saved ?? false;

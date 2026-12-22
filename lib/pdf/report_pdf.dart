@@ -614,11 +614,7 @@ pw.Widget _progressBlock(
     ),
   );
   final totalValue =
-      total ??
-      (items.isEmpty
-          ? 0
-          : (items.fold<int>(0, (s, i) => s + i.percent) / items.length)
-                .round());
+      total ?? ProgressItem.average(items);
   const widths = {0: pw.FixedColumnWidth(nameW), 1: pw.FixedColumnWidth(pctW)};
   return pw.Padding(
     padding: const pw.EdgeInsets.only(top: _blankLine, bottom: _blankLine * 3),

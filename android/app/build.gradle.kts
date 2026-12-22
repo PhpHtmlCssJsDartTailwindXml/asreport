@@ -15,6 +15,9 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+// Solo se usa la clave de Play Store si el archivo .jks existe en este equipo.
+val releaseKeystoreAvailable = keystorePropertiesFile.exists() &&
+    (keystoreProperties["storeFile"] as String?)?.let { file(it).exists() } == true
 
 android {
     namespace = "cl.actionsoluciones.reportes_terreno"
@@ -41,7 +44,7 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        if (releaseKeystoreAvailable) {
             create("release") {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
@@ -53,7 +56,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            signingConfig = if (releaseKeystoreAvailable) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

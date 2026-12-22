@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../main.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../theme.dart';
 import 'widgets.dart';
 
 const dominioEmpresa = '@actionsoluciones.cl';
@@ -39,9 +40,9 @@ class _UsersScreenState extends State<UsersScreen> {
   }
 
   Future<void> _create() async {
-    final result = await showDialog<_NewUser>(
-      context: context,
-      builder: (_) => const _NewUserDialog(),
+    final result = await openFormPage<_NewUser>(
+      context,
+      (_) => const _NewUserDialog(),
     );
     if (result == null || !mounted) return;
     try {
@@ -78,18 +79,32 @@ class _UsersScreenState extends State<UsersScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
+        icon: const Icon(Icons.check_circle, color: AppColors.success),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
               'Envíale estos datos a la persona. La contraseña no '
               'se vuelve a mostrar.',
+              textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 12),
-            SelectableText(
-              'Correo: $email\nContraseña: $password',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: SelectableText(
+                'Correo: $email\nContraseña: $password',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontFamily: 'monospace',
+                  height: 1.5,
+                ),
+              ),
             ),
           ],
         ),
@@ -119,51 +134,78 @@ class _UsersScreenState extends State<UsersScreen> {
     final isMe = u.id == _repo.myId;
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: Wrap(
           children: [
-            ListTile(
-              title: Text(u.displayName),
-              subtitle: Text('${u.email} · ${u.roleLabel}'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Row(
+                children: [
+                  InitialsAvatar(name: u.displayName, size: 48),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          u.displayName,
+                          style: Theme.of(ctx).textTheme.titleMedium,
+                        ),
+                        Text(
+                          '${u.email} · ${u.roleLabel}',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.edit),
-              title: const Text('Cambiar nombre'),
+            const Divider(),
+            const SizedBox(height: 8),
+            SheetOption(
+              icon: Icons.edit_outlined,
+              title: 'Cambiar nombre',
               onTap: () => Navigator.pop(ctx, 'name'),
             ),
             if (!isMe)
-              ListTile(
-                leading: const Icon(Icons.admin_panel_settings),
-                title: Text(
-                  u.isAdmin
-                      ? 'Cambiar a Supervisor'
-                      : 'Cambiar a Administrador',
-                ),
+              SheetOption(
+                icon: Icons.admin_panel_settings_outlined,
+                title: u.isAdmin
+                    ? 'Cambiar a Supervisor'
+                    : 'Cambiar a Administrador',
+                subtitle: 'Rol actual: ${u.roleLabel}',
                 onTap: () => Navigator.pop(ctx, 'role'),
               ),
-            ListTile(
-              leading: const Icon(Icons.mail_outline),
-              title: Text(
-                'Firma de correo: "Quedo ${u.signoff}" → '
-                'cambiar a "${u.signoff == 'atenta' ? 'atento' : 'atenta'}"',
-              ),
+            SheetOption(
+              icon: Icons.mail_outline,
+              title: 'Firma de correo',
+              subtitle:
+                  'Ahora: "Quedo ${u.signoff}" → cambiar a '
+                  '"Quedo ${u.signoff == 'atenta' ? 'atento' : 'atenta'}"',
               onTap: () => Navigator.pop(ctx, 'signoff'),
             ),
-            ListTile(
-              leading: const Icon(Icons.key),
-              title: const Text('Restablecer contraseña'),
+            SheetOption(
+              icon: Icons.key_outlined,
+              title: 'Restablecer contraseña',
+              subtitle: 'Genera una contraseña temporal nueva',
               onTap: () => Navigator.pop(ctx, 'password'),
             ),
             if (!isMe)
-              ListTile(
-                leading: Icon(
-                  u.active ? Icons.block : Icons.check_circle,
-                  color: u.active ? Colors.red : Colors.green,
-                ),
-                title: Text(u.active ? 'Desactivar cuenta' : 'Activar cuenta'),
+              SheetOption(
+                icon: u.active ? Icons.block : Icons.check_circle_outline,
+                color: u.active ? AppColors.danger : AppColors.success,
+                background: u.active
+                    ? AppColors.primaryLight
+                    : AppColors.primaryLight,
+                title: u.active ? 'Desactivar cuenta' : 'Activar cuenta',
+                subtitle: u.active
+                    ? 'No podrá entrar; sus reportes se conservan'
+                    : 'Podrá volver a entrar a la app',
                 onTap: () => Navigator.pop(ctx, 'active'),
               ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -257,6 +299,7 @@ class _UsersScreenState extends State<UsersScreen> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Desactivar'),
           ),
@@ -278,17 +321,16 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
-        icon: const Icon(Icons.person_add),
+        icon: const Icon(Icons.person_add_alt_1_outlined),
         label: const Text('Nuevo usuario'),
       ),
       body: FutureBuilder<List<UserProfile>>(
         future: _future,
         builder: (context, snap) {
-          if (!snap.hasData) {
-            return snap.hasError
-                ? Center(child: Text('Error: ${snap.error}'))
-                : const Center(child: CircularProgressIndicator());
+          if (snap.hasError) {
+            return ErrorState(error: snap.error, onRetry: _reload);
           }
+          if (!snap.hasData) return const LoadingView();
           final users = snap.data!
               .where(
                 (u) => matchesQuery(_query, [
@@ -300,42 +342,131 @@ class _UsersScreenState extends State<UsersScreen> {
               )
               .toList();
           if (users.isEmpty && _query.isNotEmpty) return noResults(_query);
+          final groups = [
+            ('Administradores', users.where((u) => u.isAdmin).toList()),
+            ('Supervisores', users.where((u) => !u.isAdmin).toList()),
+          ];
           return RefreshIndicator(
             onRefresh: () async => _reload(),
-            child: ListView.separated(
-              padding: const EdgeInsets.only(bottom: 88),
-              itemCount: users.length,
-              separatorBuilder: (_, __) => const Divider(height: 1),
-              itemBuilder: (context, i) {
-                final u = users[i];
-                final grey = u.active ? null : Colors.grey;
-                return ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: u.isAdmin
-                        ? Theme.of(context).colorScheme.primaryContainer
-                        : null,
-                    child: Icon(
-                      u.isAdmin ? Icons.admin_panel_settings : Icons.person,
-                      color: grey,
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                4,
+                16,
+                96 + MediaQuery.paddingOf(context).bottom,
+              ),
+              children: [
+                for (final (title, list) in groups)
+                  if (list.isNotEmpty) ...[
+                    SectionLabel(
+                      '$title · ${list.length}',
+                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
                     ),
-                  ),
-                  title: Text(u.displayName, style: TextStyle(color: grey)),
-                  subtitle: Text(
-                    [
-                      u.email,
-                      u.roleLabel,
-                      if (!u.active) 'desactivado',
-                      if (u.active && u.mustChangePassword)
-                        'aún no cambia su clave temporal',
-                    ].join(' · '),
-                  ),
-                  onTap: () => _actions(u),
-                );
-              },
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          for (final (i, u) in list.indexed) ...[
+                            if (i > 0) const Divider(indent: 72),
+                            _UserTile(
+                              user: u,
+                              isMe: u.id == _repo.myId,
+                              onTap: () => _actions(u),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+              ],
             ),
           );
         },
       ),
+    );
+  }
+}
+
+class _UserTile extends StatelessWidget {
+  const _UserTile({
+    required this.user,
+    required this.isMe,
+    required this.onTap,
+  });
+  final UserProfile user;
+  final bool isMe;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = user;
+    final (String? note, Color noteColor) = !u.active
+        ? ('Cuenta desactivada', AppColors.danger)
+        : u.mustChangePassword
+        ? ('Aún no cambia su clave temporal', AppColors.warning)
+        : (null, AppColors.textSecondary);
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      leading: InitialsAvatar(
+        name: u.displayName,
+        color: u.active
+            ? (u.isAdmin ? Colors.white : AppColors.primary)
+            : AppColors.textMuted,
+        background: u.active
+            ? (u.isAdmin ? AppColors.primary : AppColors.primaryLight)
+            : AppColors.background,
+      ),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              u.displayName,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w600,
+                color: u.active ? null : AppColors.textMuted,
+              ),
+            ),
+          ),
+          if (isMe) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: AppColors.primaryLight,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: const Text(
+                'Tú',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(u.email, overflow: TextOverflow.ellipsis),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 13, color: noteColor),
+                  const SizedBox(width: 4),
+                  Text(note, style: TextStyle(fontSize: 12, color: noteColor)),
+                ],
+              ),
+            ),
+        ],
+      ),
+      trailing: const Icon(Icons.more_vert, color: AppColors.textMuted),
+      onTap: onTap,
     );
   }
 }
@@ -362,115 +493,119 @@ class _NewUserDialogState extends State<_NewUserDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Nuevo usuario'),
-      content: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _name,
-                autofocus: true,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Nombre completo'),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Obligatorio' : null,
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _user,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Correo',
-                  suffixText: dominioEmpresa,
-                ),
-                validator: (v) {
-                  final t = (v ?? '').trim();
-                  if (t.isEmpty) return 'Obligatorio';
-                  if (t.contains('@')) {
-                    return 'Escribe solo la parte antes de @';
-                  }
-                  if (!RegExp(r'^[a-zA-Z0-9._%+-]+$').hasMatch(t)) {
-                    return 'Correo inválido';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _role,
-                decoration: const InputDecoration(labelText: 'Rol'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'supervisor',
-                    child: Text('Supervisor'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'admin',
-                    child: Text('Administrador'),
-                  ),
-                ],
-                onChanged: (v) => setState(() => _role = v!),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _signoff,
-                decoration: const InputDecoration(
-                  labelText: 'Firma del correo al cliente',
-                ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'atento',
-                    child: Text('"Quedo atento a sus comentarios"'),
-                  ),
-                  DropdownMenuItem(
-                    value: 'atenta',
-                    child: Text('"Quedo atenta a sus comentarios"'),
-                  ),
-                ],
-                onChanged: (v) => setState(() => _signoff = v!),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _password,
-                decoration: InputDecoration(
-                  labelText: 'Contraseña temporal',
-                  helperText: 'Se le pedirá cambiarla al entrar',
-                  suffixIcon: IconButton(
-                    tooltip: 'Generar otra',
-                    icon: const Icon(Icons.refresh),
-                    onPressed: () => _password.text = generatePassword(),
-                  ),
-                ),
-                validator: (v) =>
-                    (v == null || v.length < 8) ? 'Mínimo 8 caracteres' : null,
-              ),
-            ],
-          ),
+    return FormPage(
+      title: 'Nuevo usuario',
+      subtitle: 'Crea una cuenta para entrar a la app',
+      icon: Icons.manage_accounts_outlined,
+      formKey: _formKey,
+      saveLabel: 'Crear usuario',
+      onSave: () async => Navigator.pop(
+        context,
+        _NewUser(
+          '${_user.text.trim().toLowerCase()}$dominioEmpresa',
+          _name.text.trim(),
+          _role,
+          _password.text,
+          _signoff,
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_formKey.currentState!.validate()) return;
-            Navigator.pop(
-              context,
-              _NewUser(
-                '${_user.text.trim().toLowerCase()}$dominioEmpresa',
-                _name.text.trim(),
-                _role,
-                _password.text,
-                _signoff,
+      children: [
+        FormSection(
+          title: 'Datos de la persona',
+          icon: Icons.person_outline,
+          children: [
+            TextFormField(
+              controller: _name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Nombre completo',
+                prefixIcon: Icon(Icons.person_outline),
               ),
-            );
-          },
-          child: const Text('Crear'),
+              validator: (v) =>
+                  (v == null || v.trim().isEmpty) ? 'Obligatorio' : null,
+            ),
+            TextFormField(
+              controller: _user,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Usuario',
+                suffixText: dominioEmpresa,
+                prefixIcon: Icon(Icons.mail_outline),
+              ),
+              validator: (v) {
+                final t = (v ?? '').trim();
+                if (t.isEmpty) return 'Obligatorio';
+                if (t.contains('@')) {
+                  return 'Escribe solo la parte antes de @';
+                }
+                if (!RegExp(r'^[a-zA-Z0-9._%+-]+$').hasMatch(t)) {
+                  return 'Correo inválido';
+                }
+                return null;
+              },
+            ),
+          ],
+        ),
+        FormSection(
+          title: 'Rol',
+          subtitle: 'Los administradores aprueban y gestionan usuarios',
+          icon: Icons.admin_panel_settings_outlined,
+          children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: 'supervisor',
+                  label: Text('Supervisor'),
+                  icon: Icon(Icons.engineering_outlined),
+                ),
+                ButtonSegment(
+                  value: 'admin',
+                  label: Text('Administrador'),
+                  icon: Icon(Icons.shield_outlined),
+                ),
+              ],
+              selected: {_role},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _role = v.first),
+            ),
+          ],
+        ),
+        FormSection(
+          title: 'Firma del correo al cliente',
+          icon: Icons.draw_outlined,
+          children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'atento', label: Text('Quedo atento')),
+                ButtonSegment(value: 'atenta', label: Text('Quedo atenta')),
+              ],
+              selected: {_signoff},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _signoff = v.first),
+            ),
+          ],
+        ),
+        FormSection(
+          title: 'Acceso',
+          icon: Icons.key_outlined,
+          children: [
+            TextFormField(
+              controller: _password,
+              decoration: InputDecoration(
+                labelText: 'Contraseña temporal',
+                helperText: 'Se le pedirá cambiarla al entrar',
+                prefixIcon: const Icon(Icons.key_outlined),
+                suffixIcon: IconButton(
+                  tooltip: 'Generar otra',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => _password.text = generatePassword(),
+                ),
+              ),
+              validator: (v) =>
+                  (v == null || v.length < 8) ? 'Mínimo 8 caracteres' : null,
+            ),
+          ],
         ),
       ],
     );

@@ -7,8 +7,9 @@ import 'config.dart';
 import 'models.dart';
 import 'repo.dart';
 import 'secure_session.dart';
+import 'theme.dart';
 import 'screens/change_password_screen.dart';
-import 'screens/home_screen.dart';
+import 'screens/shell_screen.dart';
 import 'screens/login_screen.dart';
 
 Future<void> main() async {
@@ -31,18 +32,12 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Reportes de Terreno',
+      title: 'AsReport',
       debugShowCheckedModeBanner: false,
       locale: const Locale('es', 'CL'),
       supportedLocales: const [Locale('es', 'CL'), Locale('es')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF215E99),
-        useMaterial3: true,
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
-        ),
-      ),
+      theme: buildAppTheme(),
       home: const AuthGate(),
     );
   }
@@ -83,8 +78,26 @@ class _ProfileGateState extends State<_ProfileGate> {
       future: _future,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset('assets/logo_transparente.png', height: 52),
+                  const SizedBox(height: 28),
+                  const SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Cargando tu cuenta…',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
           );
         }
         final me = snap.data;
@@ -100,10 +113,13 @@ class _ProfileGateState extends State<_ProfileGate> {
         if (me.mustChangePassword) {
           return ChangePasswordScreen(
             firstLogin: true,
-            onDone: () => setState(() {}),
+            // changePassword ya recargó el perfil: se usa ese, que ya no
+            // pide cambio, y se entra directo al inicio.
+            onDone: () =>
+                setState(() => _future = Future.value(Repo.instance.me)),
           );
         }
-        return const HomeScreen();
+        return const AppShell();
       },
     );
   }
@@ -118,21 +134,59 @@ class _NoAccess extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.lock_outline, size: 48),
-              const SizedBox(height: 16),
-              Text(message, textAlign: TextAlign.center),
-              const SizedBox(height: 24),
-              FilledButton(onPressed: onRetry, child: const Text('Reintentar')),
-              TextButton(
-                onPressed: Repo.instance.signOut,
-                child: const Text('Cerrar sesión'),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: const BoxDecoration(
+                          color: AppColors.primaryLight,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.lock_outline,
+                          size: 36,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      'Acceso no disponible',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Reintentar'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton.icon(
+                      onPressed: Repo.instance.signOut,
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Cerrar sesión'),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -159,7 +213,16 @@ void showError(BuildContext context, Object e) {
     _ => e.toString(),
   };
   ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(msg), backgroundColor: Colors.red.shade700),
+    SnackBar(
+      content: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.white),
+          const SizedBox(width: 10),
+          Expanded(child: Text(msg)),
+        ],
+      ),
+      backgroundColor: AppColors.danger,
+    ),
   );
 }
 

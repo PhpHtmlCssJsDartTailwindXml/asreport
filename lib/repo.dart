@@ -243,6 +243,10 @@ class Repo {
         .limit(1)
         .maybeSingle();
 
+    final prevProgress = prev == null
+        ? <ProgressItem>[]
+        : await progress(prev['id'] as String);
+
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day, now.hour);
     final row = await _db
@@ -254,20 +258,21 @@ class Repo {
           'end_at': now.toUtc().toIso8601String(),
           'observations': prev?['observations'] ?? '',
           'version': prev?['version'] ?? '1.0',
-          'progress': prev?['progress'],
+          // Si las etapas se miden por cantidad, el total se calcula solo;
+          // si no, se arrastra el que se fijó a mano.
+          'progress': prevProgress.any((p) => p.byQuantity)
+              ? null
+              : prev?['progress'],
           'specialty': prev?['specialty'] ?? 'RF',
         })
         .select(_reportSelect)
         .single();
     final report = Report.fromMap(row);
 
-    final prevProgress = prev == null
-        ? <ProgressItem>[]
-        : await progress(prev['id'] as String);
     await setProgress(
       report.id,
       prevProgress.isNotEmpty
-          ? prevProgress
+          ? [for (final p in prevProgress) p.copy()]
           : [for (final s in defaultProgressStages) ProgressItem(name: s)],
     );
 
@@ -362,7 +367,7 @@ class Repo {
   Future<List<ProgressItem>> progress(String reportId) async {
     final rows = await _db
         .from('report_progress')
-        .select('name, percent')
+        .select('name, percent, done, total, unit')
         .eq('report_id', reportId)
         .order('sort_order');
     return rows.map(ProgressItem.fromMap).toList();
@@ -380,7 +385,7 @@ class Repo {
         .maybeSingle();
     if (last == null) return [];
     final items = await progress(last['id'] as String);
-    return [for (final i in items) ProgressItem(name: i.name)];
+    return [for (final i in items) i.copy(keepProgress: false)];
   }
 
   Future<void> setProgress(String reportId, List<ProgressItem> items) async {
@@ -393,6 +398,9 @@ class Repo {
           'sort_order': i,
           'name': items[i].name.trim(),
           'percent': items[i].percent,
+          'done': items[i].byQuantity ? items[i].done : null,
+          'total': items[i].byQuantity ? items[i].total : null,
+          'unit': items[i].byQuantity ? items[i].unit : '',
         },
     ]);
   }

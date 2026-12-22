@@ -10,6 +10,7 @@ import '../main.dart';
 import '../models.dart';
 import '../pdf/report_pdf.dart';
 import '../repo.dart';
+import '../theme.dart';
 import '../word/report_docx.dart';
 import 'history_screen.dart';
 import 'pdf_viewer_screen.dart';
@@ -412,12 +413,8 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
         );
       case 'revision':
         if (admin) {
-          primary('Aprobar reporte', Icons.verified, _approve);
-          secondary(
-            'Devolver para corregir (con observación)',
-            Icons.undo,
-            _returnForCorrection,
-          );
+          primary('Aprobar reporte', Icons.verified_outlined, _approve);
+          secondary('Devolver para corregir', Icons.undo, _returnForCorrection);
         }
         if (_canEdit) {
           if (!r.docManual) {
@@ -484,146 +481,292 @@ class _ReportDocScreenState extends State<ReportDocScreen> {
         future: _doc,
         builder: (context, snap) {
           if (snap.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'No se pudo generar el Word:\n${snap.error}',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: () => setState(() => _doc = _generateDoc()),
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
-                ),
+            return EmptyState(
+              icon: Icons.error_outline,
+              title: 'No se pudo generar el Word',
+              message: '${snap.error}',
+              action: FilledButton.icon(
+                onPressed: () => setState(() => _doc = _generateDoc()),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
               ),
             );
           }
           if (!snap.hasData) {
-            return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const CircularProgressIndicator(),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Generando Word con $count foto${count == 1 ? '' : 's'}…',
-                  ),
-                ],
-              ),
+            return LoadingView(
+              message:
+                  'Generando Word con $count foto${count == 1 ? '' : 's'}…\n'
+                  'Esto puede tardar unos segundos.',
             );
           }
           final kb = snap.data!.length / 1024;
           final size = kb > 1024
               ? '${(kb / 1024).toStringAsFixed(1)} MB'
               : '${kb.round()} KB';
+          final actions = _actions();
+          final canSend = canSendToClient(r);
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
+              if (_busy)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: LinearProgressIndicator(),
+                ),
+              // Estado del flujo de aprobación.
+              SectionCard(
+                title: 'Estado del reporte',
+                icon: Icons.flag_outlined,
+                trailing: Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: StatusBadge(status: r.status, label: r.statusLabel),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _StatusStepper(status: r.status),
+                    const SizedBox(height: 14),
+                    Text(
+                      _statusHelp(),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textSecondary,
+                        height: 1.45,
+                      ),
+                    ),
+                    if (actions.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      for (final (i, a) in actions.indexed) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        a,
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              // Documento Word.
+              SectionCard(
+                title: 'Documento Word',
+                icon: Icons.description_outlined,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.background,
+                        borderRadius: BorderRadius.circular(AppRadius.field),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.insert_drive_file_outlined,
+                            color: AppColors.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  reportFileName(r),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                Text(
+                                  r.docManual
+                                      ? 'Corregido a mano (versión oficial)'
+                                      : '$count foto${count == 1 ? '' : 's'} · $size',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.tonalIcon(
+                      onPressed: _busy ? null : _shareDoc,
+                      icon: const Icon(Icons.share_outlined),
+                      label: const Text('Abrir / compartir Word'),
+                    ),
+                    // Corrección a mano: solo mientras el reporte se puede editar.
+                    if (_canEdit) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _uploadManualDoc,
+                        icon: const Icon(Icons.upload_file),
+                        label: Text(
+                          r.docManual
+                              ? 'Subir otra versión corregida'
+                              : 'Subir Word corregido a mano',
+                        ),
+                      ),
+                      if (r.docManual) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _useGeneratedDoc,
+                          icon: const Icon(Icons.restore),
+                          label: const Text('Volver a usar el Word de la app'),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              // PDF y envío al cliente.
+              SectionCard(
+                title: 'PDF y envío',
+                icon: Icons.picture_as_pdf_outlined,
+                subtitle: r.locked
+                    ? null
+                    : 'El PDF se habilita al aprobar el reporte',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FilledButton.tonalIcon(
+                      onPressed: _busy ? null : _viewPdf,
+                      icon: const Icon(Icons.chrome_reader_mode_outlined),
+                      label: Text(r.locked ? 'Ver PDF' : 'Vista previa en PDF'),
+                    ),
+                    // Exportar el PDF: solo reportes aprobados (o ya enviados).
+                    if (r.locked) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _exportPdf,
+                        icon: const Icon(Icons.ios_share),
+                        label: const Text('Exportar PDF'),
+                      ),
+                    ],
+                    // Enviar el PDF oficial al cliente desde el correo del usuario.
+                    if (canSend) ...[
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.success,
+                        ),
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                setState(() => _busy = true);
+                                await sendReportsToClient(context, [r]);
+                                if (mounted) setState(() => _busy = false);
+                              },
+                        icon: const Icon(Icons.forward_to_inbox),
+                        label: Text(
+                          r.enviado
+                              ? 'Reenviar al cliente por correo'
+                              : 'Enviar al cliente por correo',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
               Card(
                 child: ListTile(
-                  leading: const Icon(
-                    Icons.description,
-                    size: 40,
-                    color: Color(0xFF215E99),
+                  leading: const Icon(Icons.history, color: AppColors.primary),
+                  title: const Text(
+                    'Historial del reporte',
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  title: Text(reportFileName(r)),
-                  subtitle: Text(
-                    r.docManual
-                        ? 'Word corregido a mano (versión oficial)'
-                        : '$count fotos · $size',
+                  subtitle: const Text('Quién hizo qué y cuándo'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => HistoryScreen(report: r)),
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Chip(label: Text(r.statusLabel)),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(_statusHelp())),
-                ],
-              ),
-              const SizedBox(height: 16),
-              FilledButton.tonalIcon(
-                onPressed: _busy ? null : _shareDoc,
-                icon: const Icon(Icons.share),
-                label: const Text('Abrir / compartir Word'),
-              ),
-              const SizedBox(height: 8),
-              // Corrección a mano: solo mientras el reporte se puede editar.
-              if (_canEdit) ...[
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _uploadManualDoc,
-                  icon: const Icon(Icons.upload_file),
-                  label: Text(
-                    r.docManual
-                        ? 'Subir otra versión corregida del Word'
-                        : 'Subir Word corregido a mano',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (r.docManual) ...[
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _useGeneratedDoc,
-                    icon: const Icon(Icons.restore),
-                    label: const Text('Volver a usar el Word de la app'),
-                  ),
-                  const SizedBox(height: 8),
-                ],
-              ],
-              FilledButton.tonalIcon(
-                onPressed: _busy ? null : _viewPdf,
-                icon: const Icon(Icons.chrome_reader_mode),
-                label: Text(r.locked ? 'Ver PDF' : 'Vista previa en PDF'),
-              ),
-              const SizedBox(height: 8),
-              // Exportar el PDF: solo reportes aprobados (o ya enviados).
-              if (r.locked) ...[
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _exportPdf,
-                  icon: const Icon(Icons.picture_as_pdf),
-                  label: const Text('Exportar PDF'),
-                ),
-                const SizedBox(height: 8),
-              ],
-              // Enviar el PDF oficial al cliente desde el correo del usuario.
-              if (canSendToClient(r)) ...[
-                FilledButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () async {
-                          setState(() => _busy = true);
-                          await sendReportsToClient(context, [r]);
-                          if (mounted) setState(() => _busy = false);
-                        },
-                  icon: const Icon(Icons.forward_to_inbox),
-                  label: Text(
-                    r.enviado
-                        ? 'Reenviar al cliente por correo'
-                        : 'Enviar al cliente por correo',
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              for (final a in _actions()) ...[a, const SizedBox(height: 8)],
-              TextButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => HistoryScreen(report: r)),
-                ),
-                icon: const Icon(Icons.history),
-                label: const Text('Ver historial del reporte'),
-              ),
-              if (_busy) const LinearProgressIndicator(),
             ],
           );
         },
       ),
+    );
+  }
+}
+
+/// Pasos del flujo del reporte con el actual destacado.
+class _StatusStepper extends StatelessWidget {
+  const _StatusStepper({required this.status});
+  final String status;
+
+  static const _steps = [
+    ('borrador', 'Borrador'),
+    ('revision', 'Revisión'),
+    ('aprobado', 'Aprobado'),
+    ('enviado', 'Enviado'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _steps.indexWhere((s) => s.$1 == status);
+    const color = AppColors.primary;
+    final children = <Widget>[];
+    for (final (i, (_, label)) in _steps.indexed) {
+      final done = i < current;
+      final active = i == current;
+      if (i > 0) {
+        children.add(
+          Expanded(
+            child: Container(
+              height: 2,
+              margin: const EdgeInsets.only(bottom: 20),
+              color: i <= current ? color : AppColors.border,
+            ),
+          ),
+        );
+      }
+      children.add(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done || active ? color : AppColors.surface,
+                border: Border.all(
+                  color: done || active ? color : AppColors.border,
+                  width: 2,
+                ),
+              ),
+              child: Center(
+                child: done
+                    ? const Icon(Icons.check, size: 16, color: Colors.white)
+                    : Text(
+                        '${i + 1}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: active ? Colors.white : AppColors.textMuted,
+                        ),
+                      ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: active ? color : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: children,
     );
   }
 }

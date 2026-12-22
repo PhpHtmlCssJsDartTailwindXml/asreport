@@ -241,14 +241,80 @@ class UserProfile {
 }
 
 /// Una etapa de la tabla "Porcentaje de Avances" (Visita Inicial, BBU, ...).
+///
+/// Se mide de dos formas:
+/// - Por cantidad: [done] de [total] (ej. 5 de 10 antenas) y el porcentaje
+///   se calcula solo.
+/// - Por porcentaje: el supervisor fija [percent] directamente (para etapas
+///   que no se cuentan, como la visita inicial).
 class ProgressItem {
   String name;
   int percent;
+  int? done;
+  int? total;
 
-  ProgressItem({required this.name, this.percent = 0});
+  /// Unidad de la cantidad ("antenas", "m"); solo informativa.
+  String unit;
 
-  factory ProgressItem.fromMap(Map<String, dynamic> m) =>
-      ProgressItem(name: m['name'], percent: m['percent'] ?? 0);
+  ProgressItem({
+    required this.name,
+    this.percent = 0,
+    this.done,
+    this.total,
+    this.unit = '',
+  }) {
+    if (byQuantity) percent = percentOf(done ?? 0, total!);
+  }
+
+  factory ProgressItem.fromMap(Map<String, dynamic> m) => ProgressItem(
+    name: m['name'],
+    percent: m['percent'] ?? 0,
+    done: m['done'],
+    total: m['total'],
+    unit: m['unit'] ?? '',
+  );
+
+  bool get byQuantity => total != null && total! > 0;
+
+  /// Cambia a medición por cantidad y recalcula el porcentaje.
+  void setQuantity(int done, int total, {String? unit}) {
+    this.done = done;
+    this.total = total;
+    if (unit != null) this.unit = unit.trim();
+    percent = percentOf(done, total);
+  }
+
+  /// Cambia a medición por porcentaje (se olvida la cantidad).
+  void setPercent(int value) {
+    done = null;
+    total = null;
+    unit = '';
+    percent = value.clamp(0, 100);
+  }
+
+  /// "5 / 10 antenas"; vacío si se mide por porcentaje.
+  String get quantityLabel => byQuantity
+      ? '$done / $total${unit.isEmpty ? '' : ' $unit'}'
+      : '';
+
+  /// Misma etapa para otra jornada o sitio: sin avance si [keepProgress] es
+  /// false (conserva el total y la unidad, que describen el trabajo).
+  ProgressItem copy({bool keepProgress = true}) => ProgressItem(
+    name: name,
+    percent: keepProgress ? percent : 0,
+    done: byQuantity ? (keepProgress ? done : 0) : null,
+    total: byQuantity ? total : null,
+    unit: byQuantity ? unit : '',
+  );
+
+  static int percentOf(int done, int total) =>
+      total <= 0 ? 0 : (done * 100 / total).round().clamp(0, 100);
+
+  /// Promedio de las etapas: cada etapa pesa lo mismo, porque sus unidades
+  /// no se pueden sumar entre sí (antenas, metros, equipos...).
+  static int average(List<ProgressItem> items) => items.isEmpty
+      ? 0
+      : (items.fold<int>(0, (s, i) => s + i.percent) / items.length).round();
 }
 
 /// Etapas con que parte un sitio nuevo; luego cada jornada copia las de la anterior.

@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../main.dart';
 import '../models.dart';
 import '../repo.dart';
+import '../theme.dart';
 import 'employees_screen.dart';
 import 'history_screen.dart';
 import 'report_doc_screen.dart';
@@ -154,7 +155,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Eliminar'),
           ),
@@ -376,28 +377,35 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
       builder: (ctx) => SafeArea(
         child: Wrap(
           children: [
-            ListTile(
-              leading: const Icon(Icons.edit),
-              title: const Text('Editar descripción'),
+            SheetHeader(
+              title: 'Foto ${i + 1} de ${list.length}',
+              subtitle: p.caption.isEmpty ? 'Sin descripción' : p.caption,
+            ),
+            SheetOption(
+              icon: Icons.edit_outlined,
+              title: 'Editar descripción',
               onTap: () => Navigator.pop(ctx, 'caption'),
             ),
             if (i > 0)
-              ListTile(
-                leading: const Icon(Icons.arrow_back),
-                title: const Text('Mover antes'),
+              SheetOption(
+                icon: Icons.arrow_back,
+                title: 'Mover antes',
                 onTap: () => Navigator.pop(ctx, 'left'),
               ),
             if (i < list.length - 1)
-              ListTile(
-                leading: const Icon(Icons.arrow_forward),
-                title: const Text('Mover después'),
+              SheetOption(
+                icon: Icons.arrow_forward,
+                title: 'Mover después',
                 onTap: () => Navigator.pop(ctx, 'right'),
               ),
-            ListTile(
-              leading: const Icon(Icons.delete, color: Colors.red),
-              title: const Text('Eliminar foto'),
+            SheetOption(
+              icon: Icons.delete_outline,
+              color: AppColors.danger,
+              background: AppColors.primaryLight,
+              title: 'Eliminar foto',
               onTap: () => Navigator.pop(ctx, 'delete'),
             ),
+            const SizedBox(height: 8),
           ],
         ),
       ),
@@ -474,11 +482,11 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     final r = _report;
     if (r == null) {
       return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: CircularProgressIndicator()),
+        appBar: AppBar(title: const Text('Jornada')),
+        body: const LoadingView(message: 'Cargando la jornada…'),
       );
     }
-    final fmt = DateFormat('dd-MM-yyyy  HH:mm');
+    final fmt = DateFormat('dd-MM-yyyy · HH:mm');
 
     return PopScope(
       canPop: !_dirty,
@@ -490,21 +498,54 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text('${r.site.code} · Jornada ${r.jornada}'),
-          actions: [
-            if (_canEdit) ...[
-              IconButton(
-                tooltip: 'Guardar',
-                onPressed: _saving || !_dirty ? null : _save,
-                icon: _saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.save),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Jornada ${r.jornada}'),
+              Text(
+                r.site.code,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textSecondary,
+                ),
               ),
             ],
+          ),
+          actions: [
+            if (_canEdit)
+              _saving
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : _dirty
+                  ? Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 38),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                        onPressed: _save,
+                        icon: const Icon(Icons.save_outlined, size: 18),
+                        label: const Text('Guardar'),
+                      ),
+                    )
+                  : const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8),
+                      child: Tooltip(
+                        message: 'Todo guardado',
+                        child: Icon(
+                          Icons.cloud_done_outlined,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
             PopupMenuButton<String>(
               onSelected: (v) => switch (v) {
                 'delete' => _delete(),
@@ -514,82 +555,93 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                 ),
               },
               itemBuilder: (_) => [
-                const PopupMenuItem(value: 'history', child: Text('Historial')),
+                const PopupMenuItem(
+                  value: 'history',
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.history),
+                    title: Text('Historial'),
+                  ),
+                ),
                 if (_canEdit)
                   const PopupMenuItem(
                     value: 'delete',
-                    child: Text('Eliminar jornada'),
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.delete_outline,
+                        color: AppColors.danger,
+                      ),
+                      title: Text(
+                        'Eliminar jornada',
+                        style: TextStyle(color: AppColors.danger),
+                      ),
+                    ),
                   ),
               ],
             ),
           ],
         ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: FilledButton.icon(
-              onPressed: _uploading.isNotEmpty ? null : _openDoc,
-              icon: const Icon(Icons.description),
-              label: Text(
-                _canEdit
-                    ? 'Generar reporte (Word / PDF)'
-                    : 'Ver reporte (Word / PDF)',
+        bottomNavigationBar: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.surface,
+            border: Border(top: BorderSide(color: AppColors.border)),
+          ),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              child: FilledButton.icon(
+                onPressed: _uploading.isNotEmpty ? null : _openDoc,
+                icon: const Icon(Icons.description_outlined),
+                label: Text(
+                  _canEdit
+                      ? 'Generar reporte (Word / PDF)'
+                      : 'Ver reporte (Word / PDF)',
+                ),
               ),
             ),
           ),
         ),
         body: ListView(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
+            _summary(r),
             // Lo que el admin pidió corregir al devolver el reporte.
             if (r.status == 'borrador' && r.reviewNote != null)
-              Card(
-                color: Colors.orange.shade50,
-                child: ListTile(
-                  leading: const Icon(Icons.feedback, color: Colors.orange),
-                  title: const Text('Observaciones de la revisión'),
-                  subtitle: Text(r.reviewNote!),
-                ),
+              InfoBanner(
+                icon: Icons.feedback_outlined,
+                color: AppColors.warning,
+                background: AppColors.primaryLight,
+                title: 'Observaciones de la revisión',
+                message: r.reviewNote!,
               ),
             if (!_canEdit)
-              Card(
-                color: Theme.of(context).colorScheme.secondaryContainer,
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: Icon(r.locked ? Icons.lock : Icons.visibility),
-                      title: Text(
-                        r.locked
-                            ? 'Reporte ${r.statusLabel.toLowerCase()}'
-                            : 'Solo lectura',
-                      ),
-                      subtitle: Text(
-                        r.locked
-                            ? (_repo.isAdmin
-                                  ? 'Está bloqueado. Para editarlo, vuélvelo a '
-                                        'borrador.'
-                                  : 'Está bloqueado. Solo un administrador '
-                                        'puede volverlo a borrador.')
-                            : 'Este reporte lo creó otro supervisor. Puedes '
-                                  'verlo y compartir el Word, pero no '
-                                  'modificarlo.',
-                      ),
-                    ),
-                    if (r.locked && _repo.isAdmin)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                        child: OutlinedButton.icon(
-                          onPressed: _backToDraft,
-                          icon: const Icon(Icons.lock_open),
-                          label: const Text('Volver a borrador para editar'),
-                        ),
-                      ),
-                  ],
-                ),
+              InfoBanner(
+                icon: r.locked ? Icons.lock_outline : Icons.visibility_outlined,
+                title: r.locked
+                    ? 'Reporte ${r.statusLabel.toLowerCase()}'
+                    : 'Solo lectura',
+                message: r.locked
+                    ? (_repo.isAdmin
+                          ? 'Está bloqueado. Para editarlo, vuélvelo a '
+                                'borrador.'
+                          : 'Está bloqueado. Solo un administrador '
+                                'puede volverlo a borrador.')
+                    : 'Este reporte lo creó otro supervisor. Puedes '
+                          'verlo y compartir el Word, pero no '
+                          'modificarlo.',
+                action: r.locked && _repo.isAdmin
+                    ? OutlinedButton.icon(
+                        onPressed: _backToDraft,
+                        icon: const Icon(Icons.lock_open),
+                        label: const Text('Volver a borrador para editar'),
+                      )
+                    : null,
               ),
             _Section(
-              title: r.site.title,
-              subtitle: '${r.site.address} · ${r.site.client}',
+              step: 1,
+              title: 'Datos de la jornada',
+              icon: Icons.event_note_outlined,
               child: Column(
                 children: [
                   Row(
@@ -597,16 +649,18 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                       Expanded(
                         child: _DateField(
                           label: 'Inicio',
+                          icon: Icons.play_circle_outline,
                           value: fmt.format(r.startAt),
                           onTap: _canEdit
                               ? () => _pickDateTime(start: true)
                               : null,
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: _DateField(
                           label: 'Término',
+                          icon: Icons.stop_circle_outlined,
                           value: fmt.format(r.endAt),
                           onTap: _canEdit
                               ? () => _pickDateTime(start: false)
@@ -615,20 +669,29 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _version,
                     readOnly: !_canEdit,
                     decoration: const InputDecoration(
                       labelText: 'Versión',
                       isDense: true,
+                      prefixIcon: Icon(Icons.numbers),
                     ),
                     onChanged: (_) => _markDirty(),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
-                      const Expanded(child: Text('Especialidad')),
+                      const Expanded(
+                        child: Text(
+                          'Especialidad',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
                       SegmentedButton<String>(
                         segments: const [
                           ButtonSegment(value: 'RF', label: Text('RF')),
@@ -648,30 +711,58 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
               ),
             ),
             _Section(
+              step: 2,
               title: 'Nómina de personal',
+              icon: Icons.groups_outlined,
+              subtitle: _staff.isEmpty
+                  ? null
+                  : '${_staff.length} persona${_staff.length == 1 ? '' : 's'}',
               trailing: !_canEdit
                   ? null
                   : TextButton.icon(
                       onPressed: _editStaff,
-                      icon: const Icon(Icons.group_add),
+                      icon: const Icon(Icons.group_add_outlined),
                       label: const Text('Editar'),
                     ),
               child: _staff.isEmpty
-                  ? const Text('Sin personal asignado')
+                  ? _EmptyBox(
+                      icon: Icons.group_add_outlined,
+                      text: _canEdit
+                          ? 'Toca para agregar al personal de la jornada'
+                          : 'Sin personal asignado',
+                      onTap: _canEdit ? _editStaff : null,
+                    )
                   : Column(
                       children: [
                         for (final e in _staff)
                           ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
-                            title: Text(e.fullName),
-                            subtitle: Text('${e.rut} · ${e.position}'),
+                            leading: InitialsAvatar(name: e.fullName, size: 36),
+                            title: Text(
+                              e.fullName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                            subtitle: Text('RUT ${e.rut}'),
+                            trailing: Text(
+                              e.position,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.primary,
+                              ),
+                            ),
                           ),
                       ],
                     ),
             ),
             _Section(
+              step: 3,
               title: 'Descripción de los trabajos',
+              icon: Icons.construction_outlined,
               child: Column(
                 children: [
                   TextField(
@@ -689,7 +780,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                     ),
                     onChanged: (_) => _markDirty(),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _observations,
                     readOnly: !_canEdit,
@@ -708,6 +799,19 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
               ),
             ),
             _progressSection(r),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 8, 4, 10),
+              child: Row(
+                children: [
+                  StepBadge(5),
+                  SizedBox(width: 12),
+                  Text(
+                    'Registro fotográfico',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
             for (final s in PhotoSection.values) _photoSection(s),
             const SizedBox(height: 24),
           ],
@@ -716,93 +820,136 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     );
   }
 
+  /// Ficha de la jornada: sitio, estado, datos clave y qué falta completar.
+  Widget _summary(Report r) {
+    final location = [
+      r.site.address,
+      r.site.city,
+    ].where((t) => t.isNotEmpty).join(', ');
+    final total = r.progress ?? _average;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CodeChip(r.site.code),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Jornada ${r.jornada}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    StatusBadge(status: r.status, label: r.statusLabel),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  r.site.name,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -.2,
+                    height: 1.25,
+                  ),
+                ),
+                if (location.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    location,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(
+              children: [
+                Expanded(child: KeyValue('Cliente', r.site.client)),
+                Expanded(child: KeyValue('Especialidad', r.specialty)),
+                Expanded(
+                  child: KeyValue(
+                    'Avance',
+                    '$total %',
+                    valueColor: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Lo que necesita el reporte, para ver de un vistazo qué falta.
+          Container(
+            color: AppColors.background,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: ListenableBuilder(
+              listenable: _description,
+              builder: (context, _) => Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                children: [
+                  _Check('Nómina', _staff.isNotEmpty),
+                  _Check('Descripción', _description.text.trim().isNotEmpty),
+                  _Check('Avance', _progress.isNotEmpty),
+                  _Check(
+                    'Fotos (${_photos.length})',
+                    _photos.isNotEmpty,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ---------- Avance por etapas ----------
 
-  int get _average => _progress.isEmpty
-      ? 0
-      : (_progress.fold<int>(0, (s, i) => s + i.percent) / _progress.length)
-            .round();
+  int get _average => ProgressItem.average(_progress);
 
   /// Edita (o agrega, si [index] es null) una etapa del avance.
   Future<void> _editStage([int? index]) async {
     final item = index == null ? null : _progress[index];
-    final name = TextEditingController(text: item?.name);
-    var percent = item?.percent ?? 0;
-    final result = await showDialog<String>(
+    final result = await showDialog<_StageResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          title: Text(item == null ? 'Nueva etapa' : 'Avance de la etapa'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: name,
-                autofocus: item == null,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(labelText: 'Etapa'),
-              ),
-              const SizedBox(height: 16),
-              Text('$percent %', style: Theme.of(ctx).textTheme.headlineSmall),
-              Slider(
-                value: percent.toDouble(),
-                max: 100,
-                divisions: 100,
-                label: '$percent %',
-                onChanged: (v) => setState(() => percent = v.round()),
-              ),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final v in [0, 25, 50, 75, 100])
-                    ActionChip(
-                      label: Text('$v%'),
-                      onPressed: () => setState(() => percent = v),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          actions: [
-            if (item != null)
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, 'delete'),
-                child: const Text(
-                  'Quitar',
-                  style: TextStyle(color: Colors.red),
-                ),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, 'ok'),
-              child: const Text('Listo'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _StageDialog(item: item),
     );
     if (result == null) return;
     setState(() {
-      if (result == 'delete') {
+      if (result.delete) {
         _progress.removeAt(index!);
-      } else if (name.text.trim().isNotEmpty) {
-        if (item == null) {
-          _progress.add(ProgressItem(name: name.text.trim(), percent: percent));
+      } else {
+        final target = item ?? ProgressItem(name: result.name);
+        target.name = result.name;
+        if (result.total != null) {
+          target.setQuantity(result.done!, result.total!, unit: result.unit);
         } else {
-          item
-            ..name = name.text.trim()
-            ..percent = percent;
+          target.setPercent(result.percent);
         }
+        if (item == null) _progress.add(target);
       }
       _dirty = true;
     });
   }
 
-  /// El TOTAL lo fija el supervisor (en los reportes no es el promedio);
-  /// si no lo fija, se usa el promedio de las etapas.
+  /// El TOTAL se calcula como el promedio de las etapas; si hace falta, el
+  /// supervisor puede fijarlo a mano.
   Future<void> _editTotal() async {
     final r = _report!;
     var total = r.progress ?? _average;
@@ -822,28 +969,34 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                 label: '$total %',
                 onChanged: (v) => setState(() => total = v.round()),
               ),
-              TextButton(
-                onPressed: () => setState(() => total = _average),
-                child: Text('Usar el promedio de las etapas ($_average %)'),
+              Text(
+                'Calculado según las etapas: $_average %',
+                style: const TextStyle(color: AppColors.textSecondary),
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancelar'),
             ),
+            if (r.progress != null)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Usar el cálculo'),
+              ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Listo'),
+              child: const Text('Fijar'),
             ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
+    if (ok == null) return;
     setState(() {
-      r.progress = total;
+      // Fijar el mismo valor del cálculo equivale a dejarlo calculado.
+      r.progress = ok && total != _average ? total : null;
       _dirty = true;
     });
   }
@@ -956,26 +1109,21 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
   }
 
   Widget _progressSection(Report r) {
-    Widget pct(int v) => SizedBox(
-      width: 52,
-      child: Text(
-        '$v %',
-        textAlign: TextAlign.end,
-        style: const TextStyle(fontWeight: FontWeight.w600),
-      ),
-    );
+    final total = r.progress ?? _average;
+    final measured = _progress.where((p) => p.byQuantity).length;
     return _Section(
+      step: 4,
       title: 'Porcentaje de avances',
-      subtitle: _canEdit
-          ? 'Etapas propias de este sitio: se copian a la próxima jornada. '
-                'Toca una para cambiar nombre o %; arrastra el ícono de la '
-                'izquierda para ordenar.'
-          : null,
+      icon: Icons.trending_up,
+      subtitle: _progress.isEmpty
+          ? null
+          : '${_progress.length} etapas'
+                '${measured == 0 ? '' : ' · $measured por cantidad'}',
       trailing: !_canEdit
           ? null
           : PopupMenuButton<String>(
               tooltip: 'Etapas',
-              icon: const Icon(Icons.playlist_add),
+              icon: const Icon(Icons.more_horiz),
               onSelected: (v) => switch (v) {
                 'add' => _editStage(),
                 'copy' => _copyStagesFromSite(),
@@ -994,48 +1142,120 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
               ],
             ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Avance total arriba: es el dato que más se mira.
+          Material(
+            color: AppColors.primaryLight,
+            borderRadius: BorderRadius.circular(AppRadius.field),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.field),
+              onTap: _canEdit ? _editTotal : null,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'AVANCE TOTAL',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: .8,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                r.progress == null
+                                    ? 'Promedio de las etapas'
+                                    : 'Fijado a mano · calculado $_average %',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '$total %',
+                          style: const TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _Bar(value: total, height: 8, track: AppColors.surface),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (_progress.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: _EmptyBox(
+                icon: Icons.playlist_add,
+                text: _canEdit ? 'Toca para agregar una etapa' : 'Sin etapas',
+                onTap: _canEdit ? _editStage : null,
+              ),
+            ),
           ReorderableListView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             buildDefaultDragHandles: false,
-            onReorder: (from, to) => setState(() {
-              if (to > from) to--;
+            onReorderItem: (from, to) => setState(() {
               _progress.insert(to, _progress.removeAt(from));
               _dirty = true;
             }),
             children: [
               for (final (i, it) in _progress.indexed)
-                ListTile(
+                _StageRow(
                   key: ObjectKey(it),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: !_canEdit
-                      ? null
-                      : ReorderableDragStartListener(
-                          index: i,
-                          child: const Icon(Icons.drag_handle),
-                        ),
-                  title: Text(it.name),
-                  subtitle: LinearProgressIndicator(value: it.percent / 100),
-                  trailing: pct(it.percent),
-                  onTap: _canEdit ? () => _editStage(i) : null,
+                  item: it,
+                  index: i,
+                  divider: i > 0,
+                  canEdit: _canEdit,
+                  onTap: () => _editStage(i),
                 ),
             ],
           ),
-          const Divider(),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Porcentaje TOTAL',
-              style: TextStyle(fontWeight: FontWeight.bold),
+          if (_canEdit && _progress.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Toca una etapa para registrar su avance. Para ordenarlas, '
+                    'arrastra desde el ícono de la izquierda.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.textMuted,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _editStage,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Etapa'),
+                ),
+              ],
             ),
-            subtitle: r.progress == null
-                ? const Text('Promedio de las etapas (toca para fijarlo)')
-                : null,
-            trailing: pct(r.progress ?? _average),
-            onTap: _canEdit ? _editTotal : null,
-          ),
+          ],
         ],
       ),
     );
@@ -1044,22 +1264,20 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
   Widget _photoTile(ReportPhoto p) {
     Widget tile({bool highlight = false}) => Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: highlight
-            ? Border.all(color: Theme.of(context).colorScheme.primary, width: 3)
-            : null,
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: highlight ? AppColors.primary : AppColors.border,
+          width: highlight ? 3 : 1,
+        ),
       ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: _canEdit ? () => _photoActions(p) : null,
         child: Column(
           children: [
             Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: SizedBox.expand(
-                  child: StorageImage(path: p.storagePath),
-                ),
-              ),
+              child: SizedBox.expand(child: StorageImage(path: p.storagePath)),
             ),
             InkWell(
               onTap: _canEdit
@@ -1073,7 +1291,7 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
                     }
                   : null,
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -1140,6 +1358,8 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
     final up = _uploading[section];
     return _Section(
       title: section.label,
+      icon: Icons.photo_library_outlined,
+      count: items.length,
       subtitle: [
         if (section == PhotoSection.diagrama)
           'Se copian automáticamente desde la jornada anterior',
@@ -1149,30 +1369,41 @@ class _ReportEditorScreenState extends State<ReportEditorScreen> {
       trailing: !_canEdit
           ? null
           : IconButton.filledTonal(
+              tooltip: 'Agregar fotos',
               onPressed: up != null ? null : () => _addPhotos(section),
-              icon: const Icon(Icons.add_a_photo),
+              icon: const Icon(Icons.add_a_photo_outlined),
             ),
       child: Column(
         children: [
           if (up != null) ...[
-            LinearProgressIndicator(value: up.$1 / up.$2),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: up.$1 / up.$2,
+                minHeight: 6,
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text('Subiendo ${up.$1} de ${up.$2}…'),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Subiendo ${up.$1} de ${up.$2}…',
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
             ),
           ],
           if (items.isEmpty && up == null)
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Sin fotos'),
+            _EmptyBox(
+              icon: Icons.add_a_photo_outlined,
+              text: _canEdit ? 'Toca para agregar fotos' : 'Sin fotos',
+              onTap: _canEdit ? () => _addPhotos(section) : null,
             ),
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: .85,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: .82,
             children: [for (final p in items) _photoTile(p)],
           ),
         ],
@@ -1188,50 +1419,509 @@ extension on String {
 class _Section extends StatelessWidget {
   const _Section({
     required this.title,
+    this.step,
+    this.icon,
+    this.count,
     this.subtitle,
     this.trailing,
     required this.child,
   });
   final String title;
+  final int? step;
+  final IconData? icon;
+  final int? count;
   final String? subtitle;
   final Widget? trailing;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return SectionCard(
+      title: count == null || count == 0 ? title : '$title ($count)',
+      step: step,
+      icon: icon,
+      subtitle: subtitle,
+      trailing: trailing,
+      child: child,
+    );
+  }
+}
+
+/// Barra de avance redondeada; verde al llegar a 100 %.
+class _Bar extends StatelessWidget {
+  const _Bar({
+    required this.value,
+    this.height = 6,
+    this.track = AppColors.background,
+  });
+  final int value;
+  final double height;
+  final Color track;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(height),
+      child: LinearProgressIndicator(
+        value: value / 100,
+        minHeight: height,
+        backgroundColor: track,
+        color: value >= 100 ? AppColors.success : AppColors.primary,
+      ),
+    );
+  }
+}
+
+/// Fila de una etapa: nombre, cantidad, barra y porcentaje.
+class _StageRow extends StatelessWidget {
+  const _StageRow({
+    super.key,
+    required this.item,
+    required this.index,
+    required this.divider,
+    required this.canEdit,
+    required this.onTap,
+  });
+  final ProgressItem item;
+  final int index;
+  final bool divider;
+  final bool canEdit;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final it = item;
+    return Material(
+      color: AppColors.surface,
+      child: InkWell(
+        onTap: canEdit ? onTap : null,
+        child: Container(
+          decoration: BoxDecoration(
+            border: divider
+                ? const Border(top: BorderSide(color: AppColors.border))
+                : null,
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          child: Row(
+            children: [
+              if (canEdit)
+                ReorderableDragStartListener(
+                  index: index,
+                  child: const Padding(
+                    padding: EdgeInsets.only(right: 10),
+                    child: Icon(
+                      Icons.drag_indicator,
+                      size: 20,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            it.name,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          '${it.percent} %',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: it.percent >= 100
+                                ? AppColors.success
+                                : AppColors.ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    _Bar(value: it.percent),
+                    const SizedBox(height: 5),
+                    Text(
+                      it.byQuantity ? it.quantityLabel : 'Por porcentaje',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: it.byQuantity
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                        color: it.byQuantity
+                            ? AppColors.textSecondary
+                            : AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Resultado del diálogo de una etapa.
+class _StageResult {
+  const _StageResult.delete()
+    : delete = true,
+      name = '',
+      percent = 0,
+      done = null,
+      total = null,
+      unit = '';
+  const _StageResult({
+    required this.name,
+    this.percent = 0,
+    this.done,
+    this.total,
+    this.unit = '',
+  }) : delete = false;
+  final bool delete;
+  final String name;
+  final int percent;
+  final int? done;
+  final int? total;
+  final String unit;
+}
+
+/// Registra el avance de una etapa: por cantidad (5 de 10) o por porcentaje.
+class _StageDialog extends StatefulWidget {
+  const _StageDialog({this.item});
+  final ProgressItem? item;
+
+  @override
+  State<_StageDialog> createState() => _StageDialogState();
+}
+
+class _StageDialogState extends State<_StageDialog> {
+  late final _name = TextEditingController(text: widget.item?.name);
+  late final _done = TextEditingController(
+    text: widget.item?.byQuantity == true ? '${widget.item!.done}' : '0',
+  );
+  late final _total = TextEditingController(
+    text: widget.item?.byQuantity == true ? '${widget.item!.total}' : '',
+  );
+  late final _unit = TextEditingController(text: widget.item?.unit);
+  // Una etapa nueva parte por cantidad; una existente, como estaba.
+  late bool _byQuantity =
+      widget.item == null || widget.item!.byQuantity || widget.item!.percent == 0;
+  late int _percent = widget.item?.percent ?? 0;
+
+  @override
+  void dispose() {
+    for (final c in [_name, _done, _total, _unit]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  int? get _doneValue => int.tryParse(_done.text.trim());
+  int? get _totalValue => int.tryParse(_total.text.trim());
+
+  /// null si la cantidad es válida; si no, qué corregir.
+  String? get _quantityError {
+    final d = _doneValue, t = _totalValue;
+    if (t == null || t <= 0) return 'Indica el total (mayor que 0).';
+    if (d == null || d < 0) return 'Indica cuánto se lleva.';
+    if (d > t) return 'El avance no puede superar el total.';
+    return null;
+  }
+
+  int get _result => _byQuantity
+      ? (_quantityError == null ? ProgressItem.percentOf(_doneValue!, _totalValue!) : 0)
+      : _percent;
+
+  bool get _valid =>
+      _name.text.trim().isNotEmpty && (!_byQuantity || _quantityError == null);
+
+  void _step(int delta) {
+    final next = ((_doneValue ?? 0) + delta).clamp(0, _totalValue ?? 1 << 30);
+    setState(() => _done.text = '$next');
+  }
+
+  void _submit() {
+    if (!_valid) return;
+    Navigator.pop(
+      context,
+      _byQuantity
+          ? _StageResult(
+              name: _name.text.trim(),
+              done: _doneValue,
+              total: _totalValue,
+              unit: _unit.text.trim(),
+            )
+          : _StageResult(name: _name.text.trim(), percent: _percent),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final error = _byQuantity && _total.text.trim().isNotEmpty
+        ? _quantityError
+        : null;
+    InputDecoration number(String label) => InputDecoration(
+      labelText: label,
+      isDense: true,
+      counterText: '',
+    );
+    return AlertDialog(
+      title: Text(item == null ? 'Nueva etapa' : 'Avance de la etapa'),
+      scrollable: true,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: item == null,
+            maxLength: 150,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Etapa',
+              counterText: '',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 16),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: true, label: Text('Por cantidad')),
+              ButtonSegment(value: false, label: Text('Por %')),
+            ],
+            selected: {_byQuantity},
+            onSelectionChanged: (v) => setState(() => _byQuantity = v.first),
+          ),
+          const SizedBox(height: 16),
+          if (_byQuantity) ...[
+            Row(
+              children: [
+                IconButton.outlined(
+                  tooltip: 'Uno menos',
+                  onPressed: () => _step(-1),
+                  icon: const Icon(Icons.remove),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _done,
+                    keyboardType: TextInputType.number,
+                    maxLength: 7,
+                    textAlign: TextAlign.center,
+                    decoration: number('Avance'),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.outlined(
+                  tooltip: 'Uno más',
+                  onPressed: () => _step(1),
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      if (subtitle != null)
-                        Text(
-                          subtitle!,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                    ],
+                  child: TextField(
+                    controller: _total,
+                    keyboardType: TextInputType.number,
+                    maxLength: 7,
+                    decoration: number('Total'),
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
-                if (trailing != null) trailing!,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _unit,
+                    maxLength: 20,
+                    decoration: const InputDecoration(
+                      labelText: 'Unidad',
+                      hintText: 'antenas, m…',
+                      isDense: true,
+                      counterText: '',
+                    ),
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 10),
-            child,
+            if (error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                error,
+                style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
+              ),
+            ],
+          ] else ...[
+            Slider(
+              value: _percent.toDouble(),
+              max: 100,
+              divisions: 100,
+              label: '$_percent %',
+              onChanged: (v) => setState(() => _percent = v.round()),
+            ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              children: [
+                for (final v in [0, 25, 50, 75, 100])
+                  ChoiceChip(
+                    label: Text('$v %'),
+                    selected: _percent == v,
+                    showCheckmark: false,
+                    onSelected: (_) => setState(() => _percent = v),
+                  ),
+              ],
+            ),
           ],
+          const SizedBox(height: 18),
+          // Resultado: el % que irá al reporte.
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(AppRadius.field),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Avance de la etapa',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '$_result %',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _Bar(value: _result, track: AppColors.border),
+              ],
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        if (item != null)
+          TextButton(
+            onPressed: () => Navigator.pop(context, const _StageResult.delete()),
+            child: const Text(
+              'Quitar',
+              style: TextStyle(color: AppColors.danger),
+            ),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _valid ? _submit : null,
+          child: const Text('Listo'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Recuadro punteado para una sección vacía; al tocarlo agrega contenido.
+class _EmptyBox extends StatelessWidget {
+  const _EmptyBox({required this.icon, required this.text, this.onTap});
+  final IconData icon;
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.background,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: onTap == null ? AppColors.textMuted : AppColors.primary,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: onTap == null
+                      ? AppColors.textMuted
+                      : AppColors.primary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Ítem de la lista de lo que necesita el reporte: listo o pendiente.
+class _Check extends StatelessWidget {
+  const _Check(this.label, this.done);
+  final String label;
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          done ? Icons.check_circle : Icons.radio_button_unchecked,
+          size: 15,
+          color: done ? AppColors.success : AppColors.textMuted,
+        ),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: done ? AppColors.ink : AppColors.textSecondary,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1239,10 +1929,12 @@ class _Section extends StatelessWidget {
 class _DateField extends StatelessWidget {
   const _DateField({
     required this.label,
+    required this.icon,
     required this.value,
     required this.onTap,
   });
   final String label;
+  final IconData icon;
   final String value;
   final VoidCallback? onTap;
 
@@ -1250,9 +1942,18 @@ class _DateField extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
       child: InputDecorator(
-        decoration: InputDecoration(labelText: label, isDense: true),
-        child: Text(value),
+        decoration: InputDecoration(
+          labelText: label,
+          isDense: true,
+          prefixIcon: Icon(icon, size: 20),
+          prefixIconConstraints: const BoxConstraints(minWidth: 40),
+        ),
+        child: Text(
+          value,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+        ),
       ),
     );
   }

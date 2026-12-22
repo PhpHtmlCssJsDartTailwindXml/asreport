@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../main.dart';
 import '../repo.dart';
+import '../theme.dart';
+import 'widgets.dart';
 
 /// Cambio de contraseña. En el primer ingreso es obligatorio (no hay vuelta
 /// atrás, solo cerrar sesión); desde el menú es opcional.
@@ -62,64 +64,83 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 380),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (widget.firstLogin) ...[
-                    Text(
-                      'Hola${me == null ? '' : ', ${me.displayName}'}',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Antes de seguir, reemplaza la contraseña '
-                      'temporal que te dieron por una tuya.',
-                    ),
-                    const SizedBox(height: 24),
-                  ],
-                  TextFormField(
-                    controller: _password,
-                    obscureText: !_show,
-                    autofillHints: const [AutofillHints.newPassword],
-                    decoration: InputDecoration(
-                      labelText: 'Nueva contraseña',
-                      helperText: 'Mínimo 8 caracteres',
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          _show ? Icons.visibility_off : Icons.visibility,
-                        ),
-                        onPressed: () => setState(() => _show = !_show),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Center(
+                        child: IconTile(icon: Icons.lock_reset, size: 56),
                       ),
-                    ),
-                    validator: (v) => (v == null || v.length < 8)
-                        ? 'Mínimo 8 caracteres'
-                        : null,
+                      const SizedBox(height: 16),
+                      Text(
+                        widget.firstLogin
+                            ? 'Hola${me == null ? '' : ', ${me.displayName}'}'
+                            : 'Nueva contraseña',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.firstLogin
+                            ? 'Antes de seguir, reemplaza la contraseña '
+                                  'temporal que te dieron por una tuya.'
+                            : 'Elige una contraseña segura que solo tú conozcas.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 24),
+                      TextFormField(
+                        controller: _password,
+                        obscureText: !_show,
+                        autofillHints: const [AutofillHints.newPassword],
+                        decoration: InputDecoration(
+                          labelText: 'Nueva contraseña',
+                          helperText: 'Mínimo 8 caracteres',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _show ? Icons.visibility_off : Icons.visibility,
+                            ),
+                            onPressed: () => setState(() => _show = !_show),
+                          ),
+                        ),
+                        validator: (v) => (v == null || v.length < 8)
+                            ? 'Mínimo 8 caracteres'
+                            : null,
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _confirm,
+                        obscureText: !_show,
+                        decoration: const InputDecoration(
+                          labelText: 'Repite la contraseña',
+                          prefixIcon: Icon(Icons.lock_outline),
+                        ),
+                        validator: (v) =>
+                            v != _password.text ? 'No coinciden' : null,
+                        onFieldSubmitted: (_) => _submit(),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        onPressed: _saving ? null : _submit,
+                        child: _saving
+                            ? const SizedBox(
+                                height: 22,
+                                width: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Guardar contraseña'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _confirm,
-                    obscureText: !_show,
-                    decoration: const InputDecoration(
-                      labelText: 'Repite la contraseña',
-                    ),
-                    validator: (v) =>
-                        v != _password.text ? 'No coinciden' : null,
-                    onFieldSubmitted: (_) => _submit(),
-                  ),
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: _saving ? null : _submit,
-                    child: _saving
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Guardar'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),

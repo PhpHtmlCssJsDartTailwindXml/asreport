@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 
 import '../models.dart';
 import '../repo.dart';
+import '../theme.dart';
+import 'widgets.dart';
 
 /// Historial del reporte: quién hizo qué y cuándo. Lo registra el servidor.
 class HistoryScreen extends StatelessWidget {
@@ -23,66 +25,147 @@ class HistoryScreen extends StatelessWidget {
 
   static IconData _icon(String action) => switch (action) {
     'creado' => Icons.add_circle_outline,
-    'editado' => Icons.edit,
-    'enviado_revision' => Icons.rate_review,
+    'editado' => Icons.edit_outlined,
+    'enviado_revision' => Icons.rate_review_outlined,
     'devuelto' => Icons.undo,
-    'aprobado' => Icons.verified,
-    'enviado' => Icons.send,
+    'aprobado' => Icons.verified_outlined,
+    'enviado' => Icons.send_outlined,
     'vuelto_borrador' => Icons.lock_open,
     'word_corregido' => Icons.upload_file,
     _ => Icons.circle_outlined,
   };
 
-  static Color? _color(String action) => switch (action) {
-    'aprobado' || 'enviado' => Colors.green,
-    'devuelto' || 'vuelto_borrador' => Colors.orange,
-    _ => null,
+  static Color _color(String action) => switch (action) {
+    'aprobado' || 'enviado' => AppColors.success,
+    'devuelto' || 'vuelto_borrador' => AppColors.warning,
+    _ => AppColors.primary,
   };
 
   @override
   Widget build(BuildContext context) {
-    final fmt = DateFormat("dd-MM-yyyy 'a las' HH:mm");
+    final day = DateFormat("dd-MM-yyyy");
+    final time = DateFormat('HH:mm');
     return Scaffold(
       appBar: AppBar(title: Text('Historial · Jornada ${report.jornada}')),
       body: FutureBuilder(
         future: _load(),
         builder: (context, snap) {
-          if (!snap.hasData) {
-            return snap.hasError
-                ? Center(child: Text('Error: ${snap.error}'))
-                : const Center(child: CircularProgressIndicator());
-          }
+          if (snap.hasError) return ErrorState(error: snap.error);
+          if (!snap.hasData) return const LoadingView();
           final (events, names) = snap.data!;
           if (events.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Sin movimientos registrados.\nEl historial comienza a '
-                  'registrarse desde esta versión de la app.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
+            return const EmptyState(
+              icon: Icons.history,
+              title: 'Sin movimientos registrados',
+              message:
+                  'El historial comienza a registrarse desde esta versión '
+                  'de la app.',
             );
           }
-          return ListView.separated(
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
             itemCount: events.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
             itemBuilder: (context, i) {
               final e = events[i];
               final who = e.userId == null
                   ? 'Sistema'
                   : (names[e.userId] ?? 'Usuario eliminado');
-              return ListTile(
-                leading: Icon(_icon(e.action), color: _color(e.action)),
-                title: Text(e.label),
-                subtitle: Text(
-                  [
-                    '$who · ${fmt.format(e.at)}',
-                    if (e.note != null && e.note!.isNotEmpty) '“${e.note}”',
-                  ].join('\n'),
+              final color = _color(e.action);
+              final last = i == events.length - 1;
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Línea de tiempo: punto con ícono y conector.
+                    SizedBox(
+                      width: 40,
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: .12),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              _icon(e.action),
+                              size: 18,
+                              color: color,
+                            ),
+                          ),
+                          if (!last)
+                            Expanded(
+                              child: Container(
+                                width: 2,
+                                color: AppColors.border,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: last ? 0 : 14),
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        e.label,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      time.format(e.at),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '$who · ${day.format(e.at)}',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                                if (e.note != null && e.note!.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.background,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: Text(
+                                      '“${e.note}”',
+                                      style: const TextStyle(
+                                        fontStyle: FontStyle.italic,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                isThreeLine: e.note != null && e.note!.isNotEmpty,
               );
             },
           );

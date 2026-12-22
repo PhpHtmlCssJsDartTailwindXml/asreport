@@ -418,11 +418,7 @@ String _progressTable(String siteTitle, List<ProgressItem> items, int? total) {
     );
   }
   final totalValue =
-      total ??
-      (items.isEmpty
-          ? 0
-          : (items.fold<int>(0, (s, i) => s + i.percent) / items.length)
-                .round());
+      total ?? ProgressItem.average(items);
   // Fila vacía sin bordes y luego el total, como en el original.
   const none =
       '<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/>';

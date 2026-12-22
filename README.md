@@ -11,7 +11,9 @@ pasa por revisión.
 2. Completar horas, especialidad (RF / OO.EE, solo va en la portada), descripción
    y el **avance por etapas**. Las etapas son propias de cada sitio: se copian de
    la jornada anterior; un sitio nuevo puede copiarlas de otro sitio. Se ordenan
-   arrastrándolas. El Porcentaje TOTAL se fija a mano (o se usa el promedio).
+   arrastrándolas. Cada etapa se mide **por cantidad** (ej. 5 de 10 antenas: el %
+   se calcula solo y se acumula entre jornadas) o **por porcentaje**. El
+   Porcentaje TOTAL es el promedio de las etapas; se puede fijar a mano.
 3. Subir fotos por sección (avances, diagramas, documentación diaria, personal).
    La descripción bajo cada foto es opcional. Las fotos se cambian de celda
    manteniéndolas presionadas y arrastrándolas (en Personal en Terreno los pies

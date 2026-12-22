@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_email_sender/flutter_email_sender.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../client_email.dart';
 import '../main.dart';
@@ -70,11 +71,11 @@ Future<bool> sendReportsToClient(
   messenger.showSnackBar(
     const SnackBar(content: Text('Preparando el correo…')),
   );
+  final paths = <String>[];
   try {
     // Los PDF aprobados se bajan a una carpeta temporal para adjuntarlos.
     final dir = await getTemporaryDirectory();
     final used = <String>{};
-    final paths = <String>[];
     for (final r in mail.ordered) {
       var name = reportFileNamePdf(r);
       for (var i = 2; !used.add(name); i++) {
@@ -94,21 +95,23 @@ Future<bool> sendReportsToClient(
       ),
     );
   } on PlatformException catch (e) {
-    if (context.mounted) {
-      showError(
-        context,
-        e.code == 'not_available'
-            ? 'No hay una app de correo configurada en el teléfono.'
-            : 'No se pudo abrir el correo: ${e.message}',
-      );
+    messenger.hideCurrentSnackBar();
+    // Sin cuenta en la app Mail (típico en iPhone con Outlook o Gmail): se
+    // comparten los PDF con la app que el usuario elija.
+    if (e.code != 'not_available' || paths.isEmpty) {
+      if (context.mounted) {
+        showError(context, 'No se pudo abrir el correo: ${e.message}');
+      }
+      return false;
     }
-    return false;
+    if (!context.mounted) return false;
+    if (!await _shareInstead(context, site, mail, paths)) return false;
   } catch (e) {
+    messenger.hideCurrentSnackBar();
     if (context.mounted) showError(context, e);
     return false;
-  } finally {
-    messenger.hideCurrentSnackBar();
   }
+  messenger.hideCurrentSnackBar();
   if (!context.mounted) return false;
 
   // La app de correo no avisa si se envió: se le pregunta al usuario.
@@ -153,4 +156,66 @@ Future<bool> sendReportsToClient(
     if (context.mounted) showError(context, e);
   }
   return true;
+}
+
+/// Plan B cuando no hay cuenta en la app Mail: copia destinatarios y texto al
+/// portapapeles y abre el menú Compartir con los PDF (Outlook, Gmail, etc.).
+/// Devuelve false si el usuario cancela.
+Future<bool> _shareInstead(
+  BuildContext context,
+  Site site,
+  ClientEmail mail,
+  List<String> paths,
+) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Enviar con otra app de correo'),
+      content: Text(
+        'Este teléfono no tiene una cuenta en la app Mail. Puedes enviar los '
+        'PDF con Outlook, Gmail u otra app.\n\n'
+        'Copiaremos los destinatarios y el texto del correo: en la app que '
+        'elijas, pégalos en el mensaje.\n\n'
+        'Para: ${site.clientTo.join(', ')}'
+        '${site.clientCc.isEmpty ? '' : '\nCC: ${site.clientCc.join(', ')}'}',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('Copiar y compartir'),
+        ),
+      ],
+    ),
+  );
+  if (ok != true || !context.mounted) return false;
+
+  await Clipboard.setData(
+    ClipboardData(
+      text: [
+        'Para: ${site.clientTo.join(', ')}',
+        if (site.clientCc.isNotEmpty) 'CC: ${site.clientCc.join(', ')}',
+        'Asunto: ${mail.subject}',
+        '',
+        mail.body,
+      ].join('\n'),
+    ),
+  );
+  if (!context.mounted) return false;
+  // En iPad el menú Compartir necesita un punto de origen.
+  final box = context.findRenderObject() as RenderBox?;
+  final result = await SharePlus.instance.share(
+    ShareParams(
+      files: [for (final p in paths) XFile(p, mimeType: 'application/pdf')],
+      subject: mail.subject,
+      text: mail.body,
+      sharePositionOrigin: box == null
+          ? null
+          : box.localToGlobal(Offset.zero) & box.size,
+    ),
+  );
+  return result.status != ShareResultStatus.dismissed;
 }
